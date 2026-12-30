@@ -1,11 +1,12 @@
-"""OpenAI-compatible HTTP server wrapping AdaptiveGateway (stdlib ThreadingHTTPServer).
+"""OpenAI-compatible HTTP server v0.6.0 wrapping AdaptiveGateway (stdlib ThreadingHTTPServer).
 
 Endpoints:
   GET  /healthz              -> liveness & config summary
   GET  /v1/models            -> available router model aliases
-  POST /v1/chat/completions  -> adaptive route (cache / tool offload / fast / deep / upstream)
+  GET  /v1/tools             -> registered deterministic `$0` offload tools
+  POST /v1/chat/completions  -> adaptive route (supports `stream: true` SSE!)
   POST /v1/roi               -> modeled monthly/annual ROI calculation for any traffic profile
-  GET  /v1/audit?limit=50    -> recent structured JSON audit records
+  GET  /v1/audit?limit=50    -> recent structured JSON audit records (SQLite-backed if enabled)
   GET  /metrics              -> Prometheus text metrics for Grafana / alerting
 """
 
@@ -24,6 +25,7 @@ from .gateway import (
     BudgetExceededError,
     GatewayConfig,
     RateLimitExceededError,
+    iter_sse_chunks,
 )
 from .roi import ROIScenario, compute_roi
 
@@ -46,6 +48,7 @@ def config_from_env() -> GatewayConfig:
         upstream_fast_model=os.environ.get("UPSTREAM_FAST_MODEL", "fast-lane"),
         upstream_deep_model=os.environ.get("UPSTREAM_DEEP_MODEL", "deep-lane"),
         upstream_api_key=os.environ.get("UPSTREAM_API_KEY") or None,
+        upstream_retries=_opt_int("UPSTREAM_RETRIES", 1),
         fast_cost_per_1m_tokens_usd=_opt_float("FAST_COST_PER_1M_USD", 0.15),
         deep_cost_per_1m_tokens_usd=_opt_float("DEEP_COST_PER_1M_USD", 2.50),
         cache_max_entries=_opt_int("CACHE_MAX_ENTRIES", 1024),
@@ -54,6 +57,8 @@ def config_from_env() -> GatewayConfig:
         tenant_rate_limit_rpm=_opt_int("TENANT_RATE_LIMIT_RPM", 120),
         complexity_deep_threshold=_opt_float("COMPLEXITY_DEEP_THRESHOLD", 0.55),
         gateway_api_key=os.environ.get("GATEWAY_API_KEY") or None,
+        state_db_path=os.environ.get("STATE_DB_PATH") or None,
+        tools_data_path=os.environ.get("TOOLS_DATA_PATH") or None,
     )
 
 
@@ -69,7 +74,6 @@ def create_server(
         protocol_version = "HTTP/1.1"
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            # Silence default stderr spam during embedded/test runs; use /v1/audit instead.
             return
 
         def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
@@ -83,6 +87,16 @@ def create_server(
         def _send_json(self, status: int, payload: Any) -> None:
             raw = json.dumps(payload).encode("utf-8")
             self._send_bytes(status, raw, "application/json; charset=utf-8")
+
+        def _send_sse(self, response: dict[str, Any]) -> None:
+            body = b"".join(iter_sse_chunks(response))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
 
         def _authorized(self) -> bool:
             expected = gw.config.gateway_api_key
@@ -118,7 +132,15 @@ def create_server(
                     if (gw.config.upstream_fast_url or gw.config.upstream_deep_url)
                     else "local_engine"
                 )
-                self._send_json(200, {"status": "ok", "version": "0.5.0", "mode": mode})
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "version": "0.6.0",
+                        "mode": mode,
+                        "sqlite_persisted": gw.store is not None,
+                    },
+                )
                 return
 
             if not self._authorized():
@@ -127,6 +149,10 @@ def create_server(
 
             if path == "/metrics":
                 self._send_bytes(200, gw.prometheus_metrics().encode("utf-8"), "text/plain; version=0.0.4")
+                return
+
+            if path == "/v1/tools":
+                self._send_json(200, {"object": "list", "data": gw.tools.list_tools()})
                 return
 
             if path == "/v1/models":
@@ -184,8 +210,12 @@ def create_server(
                     body = self._read_json()
                     tenant = self.headers.get("X-Tenant-Id", "default")[:64]
                     bypass = self.headers.get("X-Village-No-Cache", "").lower() in ("1", "true", "yes")
+                    want_stream = bool(body.get("stream", False))
                     resp = gw.handle_chat_completion(body, tenant=tenant, bypass_cache=bypass)
-                    self._send_json(200, resp)
+                    if want_stream:
+                        self._send_sse(resp)
+                    else:
+                        self._send_json(200, resp)
                 except RateLimitExceededError as exc:
                     self._send_json(429, {"error": {"message": str(exc), "type": "rate_limit_error"}})
                 except BudgetExceededError as exc:

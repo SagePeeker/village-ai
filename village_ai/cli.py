@@ -15,13 +15,15 @@ from .server import create_server
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="village-ai",
-        description="Village AI v0.5.0 — Adaptive Inference Gateway, ROI Modeler & Looped-Compute Suite",
+        description="Village AI v0.6.0 — Adaptive Inference Gateway, ROI Modeler & Looped-Compute Suite",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_serve = sub.add_parser("serve", help="Start OpenAI-compatible AdaptiveGateway HTTP server")
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (use 0.0.0.0 in Docker)")
     p_serve.add_argument("--port", type=int, default=8080, help="Listen port")
+    p_serve.add_argument("--state-db", default=None, help="Optional SQLite path for persistent budgets & audit log")
+    p_serve.add_argument("--tools-data", default=None, help="Optional JSON list path for deterministic filter tool")
 
     p_roi = sub.add_parser("roi", help="Compute modeled monthly/annual inference cost savings")
     p_roi.add_argument("--requests-per-day", type=int, default=100_000)
@@ -45,13 +47,25 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.command == "serve":
+        import os
+
+        if args.state_db:
+            os.environ["STATE_DB_PATH"] = args.state_db
+        if args.tools_data:
+            os.environ["TOOLS_DATA_PATH"] = args.tools_data
         server = create_server(host=args.host, port=args.port)
-        mode = "upstream_proxy" if (server.gateway.config.upstream_fast_url or server.gateway.config.upstream_deep_url) else "local_engine"  # type: ignore[attr-defined]
-        print(f"Village AI Gateway v0.5.0 listening on http://{args.host}:{args.port} (mode={mode})", flush=True)
+        gw = server.gateway  # type: ignore[attr-defined]
+        mode = "upstream_proxy" if (gw.config.upstream_fast_url or gw.config.upstream_deep_url) else "local_engine"
+        print(
+            f"Village AI Gateway v0.6.0 listening on http://{args.host}:{args.port} "
+            f"(mode={mode}, sqlite={'on' if gw.store else 'off'}, tools={len(gw.tools.list_tools())})",
+            flush=True,
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             print("\nShutting down cleanly.")
+            gw.close()
             server.server_close()
         return
 

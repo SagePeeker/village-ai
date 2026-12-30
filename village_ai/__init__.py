@@ -1,4 +1,4 @@
-"""Village AI v0.5.0: Adaptive Inference Gateway, ROI Modeler & Looped-Compute Suite."""
+"""Village AI v0.6.0: Adaptive Inference Gateway, ROI Modeler & Looped-Compute Suite."""
 
 from .benchmark import REAL_WORLD_COMPARISON, run_multiseed_pointer_benchmark
 from .checklist import ChecklistResult, ChecklistStep, run_checklist
@@ -8,6 +8,7 @@ from .gateway import (
     BudgetExceededError,
     GatewayConfig,
     RateLimitExceededError,
+    iter_sse_chunks,
     score_prompt_complexity,
 )
 from .memory import CaveWallMemory, build_default_cave_wall, generate_apple_inventory
@@ -27,6 +28,14 @@ from .scheduler import (
     run_pressure_autoscaling,
 )
 from .server import config_from_env, create_server
+from .store import SQLiteStateStore
+from .tools import (
+    ToolHit,
+    ToolRegistry,
+    build_default_tool_registry,
+    build_json_dataset_tool,
+    safe_math_eval,
+)
 from .tuner import (
     LayoutTuneResult,
     SchedulerTuneResult,
@@ -58,15 +67,20 @@ __all__ = [
     "ROIReport",
     "ROIScenario",
     "RateLimitExceededError",
+    "SQLiteStateStore",
     "SchedulerMetrics",
     "SchedulerTuneResult",
     "StopwatchReport",
+    "ToolHit",
+    "ToolRegistry",
     "VillageLoopedMoE",
     "VillagePipeline",
     "autotune_layout",
     "autotune_scheduler_thresholds",
     "build_dataset",
     "build_default_cave_wall",
+    "build_default_tool_registry",
+    "build_json_dataset_tool",
     "build_multihop_dataset",
     "build_sink_graph_dataset",
     "compare_schedulers",
@@ -80,8 +94,10 @@ __all__ = [
     "follow_hops",
     "format_roi_markdown",
     "generate_apple_inventory",
+    "iter_sse_chunks",
     "run_checklist",
     "run_multiseed_pointer_benchmark",
     "run_pressure_autoscaling",
+    "safe_math_eval",
     "score_prompt_complexity",
 ]

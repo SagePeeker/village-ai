@@ -30,9 +30,16 @@ Nobody buys a 447-parameter pure-Python toy neural network by itself.
 
 ---
 
-## High-impact v0.6 roadmap for enterprise readiness
+## Shipped in `v0.6.0` vs `v0.7` enterprise roadmap
 
-1. **Streaming SSE support** (`stream: true` pass-through on `/v1/chat/completions`).
+**Shipped in `v0.6.0`:**
+- ✅ OpenAI-compatible SSE streaming (`stream: true` chunked post-response framing).
+- ✅ Automatic upstream retry & deep → fast lane failover (`village_failovers_total`).
+- ✅ Persistent SQLite daily tenant budgets & audit logs (`STATE_DB_PATH`, WAL mode).
+- ✅ Pluggable `$0` deterministic `ToolRegistry` (`safe_math` AST calculator + generic JSON dataset loader + `GET /v1/tools`).
+
+**Next for `v0.7` (multi-node enterprise scale):**
+1. **Token-by-token upstream SSE passthrough** (reduces time-to-first-token for long generations).
 2. **Redis-backed shared cache & tenant budgets** for multi-replica Kubernetes autoscaling.
-3. **Pluggable Python/JSON Tool-Offload Registry** (let customers register SQL/ERP/calculator rules via YAML instead of hardcoded apples).
+3. **YAML/SQL tool adapter plugins** (connect directly to read-only Postgres/ERP APIs).
 4. **Learned traffic router** calibrated on real `(prompt, fast_score, deep_score)` feedback logs.

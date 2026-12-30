@@ -106,11 +106,15 @@ def compute_roi(scenario: ROIScenario | None = None) -> ROIReport:
         + deep_tokens_m * s.deep_cost_per_1m_tokens_usd
     )
 
-    savings_vs_naive = naive_monthly - gateway_monthly
-    savings_vs_batch = batching_monthly - gateway_monthly
-    pct_vs_naive = (savings_vs_naive / naive_monthly * 100.0) if naive_monthly > 0 else 0.0
-    pct_vs_batch = (savings_vs_batch / batching_monthly * 100.0) if batching_monthly > 0 else 0.0
-    net_after_license = savings_vs_naive - s.gateway_license_monthly_usd
+    naive_monthly_r = round(naive_monthly, 2)
+    batching_monthly_r = round(batching_monthly, 2)
+    gateway_monthly_r = round(gateway_monthly, 2)
+
+    savings_vs_naive = round(naive_monthly_r - gateway_monthly_r, 2)
+    savings_vs_batch = round(batching_monthly_r - gateway_monthly_r, 2)
+    pct_vs_naive = (savings_vs_naive / naive_monthly_r * 100.0) if naive_monthly_r > 0 else 0.0
+    pct_vs_batch = (savings_vs_batch / batching_monthly_r * 100.0) if batching_monthly_r > 0 else 0.0
+    net_after_license = round(savings_vs_naive - s.gateway_license_monthly_usd, 2)
     roi_mult = (
         round(savings_vs_naive / s.gateway_license_monthly_usd, 2)
         if s.gateway_license_monthly_usd > 0
@@ -122,19 +126,19 @@ def compute_roi(scenario: ROIScenario | None = None) -> ROIReport:
         scenario=asdict(s),
         monthly_requests=monthly_reqs,
         monthly_tokens_millions=round(monthly_tokens_m, 2),
-        naive_monthly_usd=round(naive_monthly, 2),
-        batching_only_monthly_usd=round(batching_monthly, 2),
-        village_gateway_monthly_usd=round(gateway_monthly, 2),
-        monthly_savings_vs_naive_usd=round(savings_vs_naive, 2),
+        naive_monthly_usd=naive_monthly_r,
+        batching_only_monthly_usd=batching_monthly_r,
+        village_gateway_monthly_usd=gateway_monthly_r,
+        monthly_savings_vs_naive_usd=savings_vs_naive,
         annual_savings_vs_naive_usd=round(savings_vs_naive * 12.0, 2),
         savings_pct_vs_naive=round(pct_vs_naive, 1),
-        monthly_savings_vs_batching_usd=round(savings_vs_batch, 2),
+        monthly_savings_vs_batching_usd=savings_vs_batch,
         savings_pct_vs_batching=round(pct_vs_batch, 1),
         tool_offloaded_requests_monthly=tool_reqs,
         cached_requests_monthly=cache_reqs,
         fast_routed_requests_monthly=fast_reqs,
         deep_routed_requests_monthly=deep_reqs,
-        net_monthly_after_license_usd=round(net_after_license, 2),
+        net_monthly_after_license_usd=net_after_license,
         roi_multiple_vs_license=roi_mult,
         estimated_gpu_hours_saved_monthly=round(gpu_hrs_saved, 1),
         assumptions_note=(

@@ -1,15 +1,16 @@
-"""Production-style Adaptive Inference Gateway (zero external dependencies).
+"""Production Adaptive Inference Gateway v0.6.0 (zero external dependencies).
 
 Sits in front of ANY OpenAI-compatible LLM endpoint (vLLM, SGLang, Ollama,
-OpenRouter, Gemini/OpenAI-compatible APIs) OR runs standalone with the built-in
-local Village AI engines (`VillageLoopedMoE`, `CaveWallMemory`, `checklist`).
+OpenRouter, Gemini/OpenAI-compatible APIs) OR runs standalone with local Village AI engines.
 
-Value proposition for AI teams:
-1. Deterministic Tool Offloading -> exact filter/count/range queries skip LLM tokens (0% hallucination)
-2. Exact TTL Response Cache      -> repeated prompts return in <2 ms at $0 token cost
-3. Complexity-Aware Lane Routing -> easy queries go to Fast/Cheap lane; hard multi-step to Deep lane
-4. Per-Tenant Budget & Rate Limit-> enforces daily USD cap + sliding-window RPM with graceful downgrade
-5. Observability                 -> structured JSON audit ring buffer + Prometheus `/metrics` exposition
+Capabilities:
+1. Pluggable `$0` Deterministic Tools -> AST-safe math, JSON dataset filters, custom handlers
+2. Exact TTL Response Cache           -> repeated prompts return in <2 ms at $0 token cost
+3. Complexity-Aware Lane Routing      -> easy -> Fast/Cheap lane; hard -> Deep/Expensive lane
+4. Retry & Automatic Failover         -> deep upstream failure retries & fails over to fast lane
+5. Persistent Budgets & Audit (SQLite)-> optional `state_db_path` survives container restarts
+6. OpenAI SSE Streaming (`stream:true`)-> chunked `text/event-stream` helper for SDK clients
+7. Prometheus `/metrics` & audit log  -> Grafana-ready counters and latency/savings gauges
 """
 
 from __future__ import annotations
@@ -24,11 +25,14 @@ import urllib.request
 import uuid
 from collections import OrderedDict, deque
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import Any, Iterator
 
 from .memory import CaveWallMemory, build_default_cave_wall
 from .model import VillageLoopedMoE, build_dataset
 from .pipeline import VillagePipeline
+from .store import SQLiteStateStore
+from .tools import ToolRegistry, build_default_tool_registry
 
 
 def _estimate_tokens(text: str) -> int:
@@ -48,6 +52,7 @@ class GatewayConfig:
     upstream_deep_model: str = "deep-lane"
     upstream_api_key: str | None = None
     upstream_timeout_s: float = 30.0
+    upstream_retries: int = 1
     fast_cost_per_1m_tokens_usd: float = 0.15
     deep_cost_per_1m_tokens_usd: float = 2.50
     cache_max_entries: int = 1024
@@ -57,6 +62,8 @@ class GatewayConfig:
     complexity_deep_threshold: float = 0.55
     audit_max_entries: int = 500
     gateway_api_key: str | None = None
+    state_db_path: str | None = None
+    tools_data_path: str | None = None
 
 
 @dataclass
@@ -81,6 +88,7 @@ class AuditRecord:
     baseline_deep_cost_usd: float
     savings_usd: float
     budget_downgraded: bool
+    failover_used: bool
     latency_ms: float
 
 
@@ -124,7 +132,7 @@ def score_prompt_complexity(prompt: str) -> float:
 
 def _extract_user_prompt(messages: list[dict[str, Any]]) -> str:
     for msg in reversed(messages):
-        if msg.get("role") == "user":
+        if isinstance(msg, dict) and msg.get("role") == "user":
             content = msg.get("content", "")
             if isinstance(content, str):
                 return content
@@ -133,20 +141,63 @@ def _extract_user_prompt(messages: list[dict[str, Any]]) -> str:
     return ""
 
 
+def iter_sse_chunks(response: dict[str, Any], chunk_size: int = 24) -> Iterator[bytes]:
+    """Convert an OpenAI chat.completion dict into standard SSE `chat.completion.chunk` frames."""
+    req_id = response.get("id", f"chatcmpl-{uuid.uuid4().hex[:12]}")
+    created = int(response.get("created", time.time()))
+    model = str(response.get("model", "village-auto"))
+    content = str(response["choices"][0]["message"]["content"])
+
+    first = {
+        "id": req_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
+    }
+    yield f"data: {json.dumps(first)}\n\n".encode("utf-8")
+
+    for i in range(0, len(content), chunk_size):
+        piece = content[i : i + chunk_size]
+        chunk = {
+            "id": req_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+        }
+        yield f"data: {json.dumps(chunk)}\n\n".encode("utf-8")
+
+    final = {
+        "id": req_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        "usage": response.get("usage"),
+        "village_meta": response.get("village_meta"),
+    }
+    yield f"data: {json.dumps(final)}\n\n".encode("utf-8")
+    yield b"data: [DONE]\n\n"
+
+
 class AdaptiveGateway:
-    """Thread-safe OpenAI-compatible router with caching, tool offload, budgets, and metrics."""
+    """Thread-safe OpenAI-compatible router with tools, caching, failover, SQLite budgets & metrics."""
 
     def __init__(
         self,
         config: GatewayConfig | None = None,
         pipeline: VillagePipeline | None = None,
+        tools: ToolRegistry | None = None,
     ) -> None:
         self.config = config if config is not None else GatewayConfig()
+        self.tools = tools if tools is not None else build_default_tool_registry(self.config.tools_data_path)
+        self.store: SQLiteStateStore | None = (
+            SQLiteStateStore(self.config.state_db_path) if self.config.state_db_path else None
+        )
+
         if pipeline is None:
             wall: CaveWallMemory = build_default_cave_wall()
-            # Prefer loading the saved v4 checkpoint if available; otherwise quick-train.
-            from pathlib import Path
-
             ckpt = Path(__file__).resolve().parent.parent / "results" / "village_model.json"
             if ckpt.exists():
                 model = VillageLoopedMoE.load_json(str(ckpt))
@@ -171,18 +222,27 @@ class AdaptiveGateway:
             "budget_downgrades": 0.0,
             "budget_blocks": 0.0,
             "rate_limits": 0.0,
+            "failovers": 0.0,
             "cost_usd": 0.0,
             "baseline_deep_cost_usd": 0.0,
             "latency_ms_sum": 0.0,
         }
 
+    def close(self) -> None:
+        if self.store is not None:
+            self.store.close()
+
+    def _get_or_load_tenant(self, tenant: str, day: int) -> TenantState:
+        st = self._tenants.get(tenant)
+        if st is None or st.day_bucket != day:
+            persisted_spend = self.store.get_tenant_spend(tenant, day) if self.store is not None else 0.0
+            st = TenantState(spend_usd=persisted_spend, day_bucket=day)
+            self._tenants[tenant] = st
+        return st
+
     def _check_rate_and_budget(self, tenant: str, now: float) -> tuple[float, bool]:
         day = int(now // 86400)
-        st = self._tenants.setdefault(tenant, TenantState(day_bucket=day))
-        if st.day_bucket != day:
-            st.spend_usd = 0.0
-            st.day_bucket = day
-
+        st = self._get_or_load_tenant(tenant, day)
         cutoff = now - 60.0
         while st.requests and st.requests[0] < cutoff:
             st.requests.popleft()
@@ -219,7 +279,13 @@ class AdaptiveGateway:
         while len(self._cache) > self.config.cache_max_entries:
             self._cache.popitem(last=False)
 
-    def _call_upstream(self, url: str, model: str, messages: list[dict[str, Any]], extra: dict[str, Any]) -> dict[str, Any]:
+    def _call_upstream_once(
+        self,
+        url: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        extra: dict[str, Any],
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {"model": model, "messages": messages}
         for k in ("temperature", "max_tokens", "top_p"):
             if k in extra:
@@ -229,12 +295,43 @@ class AdaptiveGateway:
         if self.config.upstream_api_key:
             headers["Authorization"] = f"Bearer {self.config.upstream_api_key}"
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.config.upstream_timeout_s) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:300]
-            raise RuntimeError(f"Upstream HTTP {exc.code}: {detail}") from exc
+        with urllib.request.urlopen(req, timeout=self.config.upstream_timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _call_upstream_with_failover(
+        self,
+        primary_lane: str,
+        messages: list[dict[str, Any]],
+        extra: dict[str, Any],
+    ) -> tuple[dict[str, Any], str, str, bool]:
+        primary_url = self.config.upstream_fast_url if primary_lane == "fast" else self.config.upstream_deep_url
+        primary_model = self.config.upstream_fast_model if primary_lane == "fast" else self.config.upstream_deep_model
+        fallback_lane = "fast" if primary_lane == "deep" else "deep"
+        fallback_url = self.config.upstream_fast_url if fallback_lane == "fast" else self.config.upstream_deep_url
+        fallback_model = self.config.upstream_fast_model if fallback_lane == "fast" else self.config.upstream_deep_model
+
+        last_exc: Exception | None = None
+        if primary_url:
+            for _ in range(max(1, self.config.upstream_retries + 1)):
+                try:
+                    resp = self._call_upstream_once(primary_url, primary_model, messages, extra)
+                    return resp, primary_lane, primary_model, False
+                except urllib.error.HTTPError as exc:
+                    detail = exc.read().decode("utf-8", errors="replace")[:300]
+                    last_exc = RuntimeError(f"Upstream HTTP {exc.code}: {detail}")
+                    if exc.code < 500:
+                        break  # Don't retry 4xx client errors
+                except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                    last_exc = exc
+
+        if fallback_url and (fallback_url != primary_url or fallback_model != primary_model):
+            try:
+                resp = self._call_upstream_once(fallback_url, fallback_model, messages, extra)
+                return resp, fallback_lane, fallback_model, True
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+
+        raise RuntimeError(f"Upstream call failed: {last_exc}") from last_exc
 
     def handle_chat_completion(
         self,
@@ -246,8 +343,8 @@ class AdaptiveGateway:
         t0 = time.perf_counter()
         now = time.time()
         messages = request_body.get("messages", [])
-        if not isinstance(messages, list) or not messages:
-            raise ValueError("'messages' must be a non-empty list")
+        if not isinstance(messages, list) or not messages or not all(isinstance(m, dict) for m in messages):
+            raise ValueError("'messages' must be a non-empty list of objects")
         req_model = str(request_body.get("model", "village-auto"))
         prompt = _extract_user_prompt(messages)
         if not prompt.strip():
@@ -277,6 +374,7 @@ class AdaptiveGateway:
                 "baseline_deep_cost_usd": round(baseline_cost, 8),
                 "savings_usd": round(baseline_cost, 8),
                 "budget_downgraded": False,
+                "failover_used": False,
                 "latency_ms": latency_ms,
             }
             self._record(
@@ -285,13 +383,14 @@ class AdaptiveGateway:
                     model_used="cache", mode="cache_hit", complexity_score=complexity,
                     prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
                     estimated_cost_usd=0.0, baseline_deep_cost_usd=round(baseline_cost, 8),
-                    savings_usd=round(baseline_cost, 8), budget_downgraded=False, latency_ms=latency_ms,
+                    savings_usd=round(baseline_cost, 8), budget_downgraded=False,
+                    failover_used=False, latency_ms=latency_ms,
                 )
             )
             return resp
 
-        # Route decision: respect explicit model overrides, otherwise complexity + budget guard.
         budget_downgraded = False
+        failover_used = False
         if req_model == "village-fast":
             lane = "fast"
         elif req_model == "village-deep":
@@ -303,45 +402,56 @@ class AdaptiveGateway:
             lane = "fast"
             budget_downgraded = True
 
-        # Check deterministic checklist offload BEFORE calling any LLM upstream!
-        local_ans = self.pipeline.ask(prompt, use_rag=True)
-        if local_ans.checklist is not None:
+        upstream_resp: dict[str, Any] | None = None
+
+        # 1. Check pluggable `$0` deterministic ToolRegistry first (math, custom JSON datasets, etc.)
+        tool_hit = self.tools.match(prompt)
+        if tool_hit is not None:
             mode = "tool_offload"
             lane = "tool"
-            model_used = "village-checklist-v4"
-            content = (
-                f"{local_ans.answer_text}\n"
-                f"Picked: {json.dumps(local_ans.checklist.picked)}"
-            )
+            model_used = f"village-tool:{tool_hit.tool_name}"
+            content = tool_hit.content
             completion_tokens = _estimate_tokens(content)
             est_cost = 0.0
-            upstream_resp = None
         else:
-            upstream_url = self.config.upstream_fast_url if lane == "fast" else self.config.upstream_deep_url
-            if upstream_url:
-                mode = "upstream_proxy"
-                model_used = self.config.upstream_fast_model if lane == "fast" else self.config.upstream_deep_model
-                upstream_resp = self._call_upstream(upstream_url, model_used, messages, request_body)
-                content = str(upstream_resp["choices"][0]["message"]["content"])
-                usage = upstream_resp.get("usage") or {}
-                prompt_tokens = int(usage.get("prompt_tokens", prompt_tokens))
-                completion_tokens = int(usage.get("completion_tokens", _estimate_tokens(content)))
-            else:
-                mode = "local_engine"
-                model_used = "village-moe-fast" if lane == "fast" else "village-moe-deep"
+            # 2. Fall back to local VillagePipeline (checks demo apple checklist + BM25 Cave Wall).
+            local_ans = self.pipeline.ask(prompt, use_rag=True)
+            if local_ans.checklist is not None:
+                mode = "tool_offload"
+                lane = "tool"
+                model_used = "village-checklist-v4"
                 content = (
-                    f"{local_ans.answer_text} | Cave Wall: {local_ans.cave_wall_hit} "
-                    f"(bm25={local_ans.rag_score}) | Laps: {local_ans.trace.laps_used}"
+                    f"{local_ans.answer_text}\n"
+                    f"Picked: {json.dumps(local_ans.checklist.picked)}"
                 )
                 completion_tokens = _estimate_tokens(content)
-                upstream_resp = None
+                est_cost = 0.0
+            else:
+                has_upstream = bool(self.config.upstream_fast_url or self.config.upstream_deep_url)
+                if has_upstream:
+                    upstream_resp, lane, model_used, failover_used = self._call_upstream_with_failover(
+                        lane, messages, request_body
+                    )
+                    mode = "upstream_proxy"
+                    content = str(upstream_resp["choices"][0]["message"]["content"])
+                    usage = upstream_resp.get("usage") or {}
+                    prompt_tokens = int(usage.get("prompt_tokens", prompt_tokens))
+                    completion_tokens = int(usage.get("completion_tokens", _estimate_tokens(content)))
+                else:
+                    mode = "local_engine"
+                    model_used = "village-moe-fast" if lane == "fast" else "village-moe-deep"
+                    content = (
+                        f"{local_ans.answer_text} | Cave Wall: {local_ans.cave_wall_hit} "
+                        f"(bm25={local_ans.rag_score}) | Laps: {local_ans.trace.laps_used}"
+                    )
+                    completion_tokens = _estimate_tokens(content)
 
-            rate = (
-                self.config.fast_cost_per_1m_tokens_usd
-                if lane == "fast"
-                else self.config.deep_cost_per_1m_tokens_usd
-            )
-            est_cost = ((prompt_tokens + completion_tokens) / 1_000_000.0) * rate
+                rate = (
+                    self.config.fast_cost_per_1m_tokens_usd
+                    if lane == "fast"
+                    else self.config.deep_cost_per_1m_tokens_usd
+                )
+                est_cost = ((prompt_tokens + completion_tokens) / 1_000_000.0) * rate
 
         baseline_cost = ((prompt_tokens + completion_tokens) / 1_000_000.0) * self.config.deep_cost_per_1m_tokens_usd
         savings = max(0.0, baseline_cost - est_cost)
@@ -379,6 +489,7 @@ class AdaptiveGateway:
             "baseline_deep_cost_usd": round(baseline_cost, 8),
             "savings_usd": round(savings, 8),
             "budget_downgraded": budget_downgraded,
+            "failover_used": failover_used,
             "latency_ms": latency_ms,
         }
 
@@ -395,12 +506,14 @@ class AdaptiveGateway:
                 baseline_deep_cost_usd=round(baseline_cost, 8),
                 savings_usd=round(savings, 8),
                 budget_downgraded=budget_downgraded,
+                failover_used=failover_used,
                 latency_ms=latency_ms,
             )
         )
         return response
 
     def _record(self, rec: AuditRecord) -> None:
+        day = int(rec.timestamp // 86400)
         with self._lock:
             self._audit.append(rec)
             self._totals["requests"] += 1.0
@@ -417,10 +530,18 @@ class AdaptiveGateway:
                 self._totals["deep_lane"] += 1.0
             if rec.budget_downgraded:
                 self._totals["budget_downgrades"] += 1.0
-            st = self._tenants.setdefault(rec.tenant, TenantState(day_bucket=int(rec.timestamp // 86400)))
+            if rec.failover_used:
+                self._totals["failovers"] += 1.0
+            st = self._get_or_load_tenant(rec.tenant, day)
             st.spend_usd += rec.estimated_cost_usd
 
+        if self.store is not None:
+            self.store.add_tenant_spend(rec.tenant, day, rec.estimated_cost_usd)
+            self.store.append_audit(asdict(rec))
+
     def get_audit(self, limit: int = 50) -> list[dict[str, Any]]:
+        if self.store is not None:
+            return self.store.recent_audit(limit=limit)
         with self._lock:
             rows = list(self._audit)[-max(1, min(limit, self.config.audit_max_entries)) :]
         return [asdict(r) for r in reversed(rows)]
@@ -440,12 +561,14 @@ class AdaptiveGateway:
                 "budget_downgrades": int(self._totals["budget_downgrades"]),
                 "budget_blocks": int(self._totals["budget_blocks"]),
                 "rate_limits": int(self._totals["rate_limits"]),
+                "failovers": int(self._totals["failovers"]),
                 "cache_entries": len(self._cache),
                 "cost_usd_total": round(cost, 6),
                 "baseline_deep_cost_usd_total": round(base, 6),
                 "savings_usd_total": round(saved, 6),
                 "savings_pct": round((saved / base) * 100.0, 2) if base > 0 else 0.0,
                 "avg_latency_ms": round(self._totals["latency_ms_sum"] / reqs, 2) if reqs > 0 else 0.0,
+                "sqlite_persisted": self.store is not None,
             }
 
     def prometheus_metrics(self) -> str:
@@ -466,6 +589,9 @@ class AdaptiveGateway:
             f'village_budget_events_total{{event="downgrade"}} {m["budget_downgrades"]}',
             f'village_budget_events_total{{event="block"}} {m["budget_blocks"]}',
             f'village_budget_events_total{{event="rate_limit"}} {m["rate_limits"]}',
+            "# HELP village_failovers_total Upstream failover events between deep and fast lanes.",
+            "# TYPE village_failovers_total counter",
+            f"village_failovers_total {m['failovers']}",
             "# HELP village_cost_usd_total Modeled cumulative inference spend in USD.",
             "# TYPE village_cost_usd_total counter",
             f"village_cost_usd_total {m['cost_usd_total']}",

@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "8080:8080"
+    volumes:
+      - village_state:/data
     environment:
       # Optional: point to any OpenAI-compatible endpoints (vLLM, SGLang, Ollama, OpenRouter).
       # Leave unset to run in standalone local-engine mode.
@@ -12,9 +14,15 @@ services:
       # UPSTREAM_DEEP_MODEL: "deepseek-r1"
       # UPSTREAM_API_KEY: ""
       # GATEWAY_API_KEY: "change-me-in-production"
+      # TOOLS_DATA_PATH: "/data/tickets.json"
+      STATE_DB_PATH: "/data/village_state.db"
+      UPSTREAM_RETRIES: "1"
       FAST_COST_PER_1M_USD: "0.15"
       DEEP_COST_PER_1M_USD: "2.50"
       TENANT_DAILY_BUDGET_USD: "25.0"
       TENANT_RATE_LIMIT_RPM: "120"
       CACHE_TTL_SECONDS: "300"
     restart: unless-stopped
+
+volumes:
+  village_state:
