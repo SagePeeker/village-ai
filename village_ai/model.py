@@ -1,16 +1,16 @@
-"""Pieces 1, 2, 3, and 5a: Pure-Python trainable Looped MoE + Dense Twins ("Village AI v2").
+"""Pieces 1, 2, 3, and 5a: Pure-Python trainable Looped MoE + Dense Twins ("Village AI v4").
 
-Key v2 upgrades (zero oracle cheats during training/runtime):
+Key v4 upgrades (zero oracle cheats during training/runtime):
+- Optional Pre-RMSNorm (`use_rmsnorm=True`) inside each loop block for stable multi-lap depth.
+- True mini-batch Switch-style load balancing (`batch_balance=True` in `fit()`) so individual
+  examples can specialize strongly into huts while batches stay balanced overall.
+- AdamW decoupled weight decay + cosine LR schedule in `fit()`.
 - Self-supervised halting: halt head learns from the model's OWN correctness & confidence
   at each lap (never from hand-labeled `target_lap`).
 - Uncertainty-gated router diversity: encourages switching huts on Lap r only when the
   model is still uncertain after Lap r-1 (never from hand-labeled `tier >= 2`).
-- Mini-batch load-balancing loss (Switch-Transformer style) so all 4 huts stay active.
-- Exact `param_count()` and `unlooped_blocks` toggle to run honest comparisons against:
-  1. Parameter-matched Dense baseline (same stored weights / VRAM)
-  2. Compute-matched Unlooped stack (4 unique layer blocks = ~4x weights)
-- Optional campfire toggle (`use_campfire=False`) to measure the shared expert's real impact.
-- Optional confidence-based early exit (`exit_mode="halt_head"` or `"entropy"`).
+- Exact `param_count()`, `tie_weights`, and `use_campfire` toggles for honest ablations.
+- Backwards-compatible JSON checkpointing (`schema_version=4`, loads v3 checkpoints).
 
 Note: `Example.tier` is strictly for post-hoc evaluation reporting — never seen by the
 model during training or inference.
@@ -141,6 +141,12 @@ def _l2_norm(v: list[float]) -> float:
     return math.sqrt(sum(vi * vi for vi in v))
 
 
+def _rmsnorm(v: list[float], gamma: list[float], eps: float = 1e-5) -> tuple[list[float], float]:
+    ms = sum(vi * vi for vi in v) / max(1, len(v))
+    inv = 1.0 / math.sqrt(ms + eps)
+    return [gi * vi * inv for vi, gi in zip(v, gamma)], inv
+
+
 def build_dataset(
     samples_per_archetype: int = 16,
     noise_std: float = 0.11,
@@ -178,6 +184,7 @@ class VillageLoopedMoE:
     - `max_loops=1` (with `n_experts=0` or normal) for a parameter-matched 1-pass baseline.
     - `tie_weights=False` for a compute-matched unlooped stack (`max_loops` unique blocks!).
     - `use_campfire=False` to ablate the always-on shared expert.
+    - `use_rmsnorm=True` to apply Pre-RMSNorm inside each loop iteration.
     """
 
     def __init__(
@@ -191,6 +198,7 @@ class VillageLoopedMoE:
         per_loop_router: bool = True,
         tie_weights: bool = True,
         use_campfire: bool = True,
+        use_rmsnorm: bool = False,
         diversity_weight: float = 0.25,
         load_balance_weight: float = 0.08,
         halt_conf_target: float = 0.72,
@@ -208,6 +216,7 @@ class VillageLoopedMoE:
         self.per_loop_router = per_loop_router
         self.tie_weights = tie_weights
         self.use_campfire = use_campfire
+        self.use_rmsnorm = use_rmsnorm
         self.diversity_weight = diversity_weight
         self.load_balance_weight = load_balance_weight
         self.halt_conf_target = halt_conf_target
@@ -231,6 +240,10 @@ class VillageLoopedMoE:
 
         # Number of distinct parameter blocks (1 when looped/weight-tied; max_loops when untied!)
         n_blocks = 1 if tie_weights else max_loops
+
+        if use_rmsnorm:
+            for b in range(n_blocks):
+                self.params[f"g_norm_b{b}"] = init_vec(d_model, 1.0)
 
         if use_campfire:
             for b in range(n_blocks):
@@ -307,7 +320,12 @@ class VillageLoopedMoE:
         for r in range(loops):
             bk = self._block_key(r)
             rk = self._router_key(r)
-            h_in = [hi + self.input_inject * h0i for hi, h0i in zip(h, h0)]
+            h_raw = [hi + self.input_inject * h0i for hi, h0i in zip(h, h0)]
+            if self.use_rmsnorm:
+                h_in, norm_inv = _rmsnorm(h_raw, self.params[f"g_norm_b{bk}"])
+            else:
+                h_in = h_raw
+                norm_inv = 0.0
 
             mixed = [0.0] * self.d_model
             sh_cand: list[float] = []
@@ -372,6 +390,8 @@ class VillageLoopedMoE:
                 {
                     "bk": bk,
                     "rk": rk,
+                    "h_raw": h_raw,
+                    "norm_inv": norm_inv,
                     "h_in": h_in,
                     "r_probs": r_probs_full,
                     "route_w": route_w,
@@ -401,8 +421,13 @@ class VillageLoopedMoE:
         ex: Example,
         grads: dict[str, Any] | None = None,
         balance_target: list[float] | None = None,
+        batch_avg_routes: list[list[float]] | None = None,
     ) -> tuple[float, dict[str, Any], list[list[float]]]:
         """Compute exact analytical loss & accumulate gradients (zero oracle tier/lap labels).
+
+        When `batch_avg_routes` (`[loops][n_experts]`) is provided by `fit()`, load balancing
+        penalizes the mini-batch average routing share rather than each example individually,
+        allowing individual queries to specialize strongly into huts.
 
         Returns `(loss, grads, router_probs_per_lap)`.
         """
@@ -444,11 +469,18 @@ class VillageLoopedMoE:
         if self.n_experts > 1 and self.load_balance_weight > 0.0:
             target = balance_target if balance_target is not None else [1.0 / self.n_experts] * self.n_experts
             for r in range(loops):
-                p = cache["lap_caches"][r]["r_probs"]
-                for e in range(self.n_experts):
-                    diff = p[e] - target[e]
-                    total_loss += 0.5 * self.load_balance_weight * diff * diff
-                    dr_probs_extra[r][e] += self.load_balance_weight * diff
+                if batch_avg_routes is not None:
+                    p_ref = batch_avg_routes[r]
+                    for e in range(self.n_experts):
+                        diff = p_ref[e] - target[e]
+                        total_loss += 0.5 * self.load_balance_weight * diff * diff
+                        dr_probs_extra[r][e] += self.load_balance_weight * diff
+                else:
+                    p = cache["lap_caches"][r]["r_probs"]
+                    for e in range(self.n_experts):
+                        diff = p[e] - target[e]
+                        total_loss += 0.5 * self.load_balance_weight * diff * diff
+                        dr_probs_extra[r][e] += self.load_balance_weight * diff
 
         dh_next = [0.0] * d
         dh0_acc = [0.0] * d
@@ -568,9 +600,22 @@ class VillageLoopedMoE:
                         row_g[j] += d_rz * h_in[j]
                         dh_in[j] += d_rz * row_w[j]
 
+            if self.use_rmsnorm:
+                h_raw = lc["h_raw"]
+                inv = lc["norm_inv"]
+                gn = self.params[f"g_norm_b{bk}"]
+                gg = grads[f"g_norm_b{bk}"]
+                for i in range(d):
+                    gg[i] += dh_in[i] * h_raw[i] * inv
+                dot_gh = sum(dh_in[i] * gn[i] * h_raw[i] for i in range(d))
+                c = inv * inv * inv / max(1, d)
+                dh_raw = [dh_in[i] * gn[i] * inv - h_raw[i] * dot_gh * c for i in range(d)]
+            else:
+                dh_raw = dh_in
+
             for j in range(d):
-                dh_next[j] = dh_next[j] + dh_in[j]
-                dh0_acc[j] += self.input_inject * dh_in[j]
+                dh_next[j] = dh_next[j] + dh_raw[j]
+                dh0_acc[j] += self.input_inject * dh_raw[j]
 
         dh0 = [dh_next[i] + dh0_acc[i] for i in range(d)]
         h0 = cache["h0"]
@@ -590,6 +635,7 @@ class VillageLoopedMoE:
         batch_size: int,
         lr: float,
         clip_norm: float | None = 5.0,
+        weight_decay: float = 0.0,
         beta1: float = 0.9,
         beta2: float = 0.999,
         eps: float = 1e-8,
@@ -617,6 +663,7 @@ class VillageLoopedMoE:
                 clip_scale = clip_norm / (norm + 1e-12)
 
         eff_scale = inv_b * clip_scale
+        wd_factor = 1.0 - lr * weight_decay if weight_decay > 0.0 else 1.0
         for k, param in self.params.items():
             g = grads[k]
             m = self._m[k]
@@ -630,7 +677,7 @@ class VillageLoopedMoE:
                         vi[j] = beta2 * vi[j] + (1.0 - beta2) * (gij * gij)
                         m_hat = mi[j] / b1_corr
                         v_hat = vi[j] / b2_corr
-                        pi[j] -= lr * m_hat / (math.sqrt(v_hat) + eps)
+                        pi[j] = pi[j] * wd_factor - lr * m_hat / (math.sqrt(v_hat) + eps)
             else:
                 for i in range(len(param)):
                     gi = g[i] * eff_scale
@@ -647,22 +694,46 @@ class VillageLoopedMoE:
         batch_size: int = 16,
         lr: float = 0.032,
         clip_norm: float | None = 5.0,
+        weight_decay: float = 0.0,
+        cosine_lr: bool = False,
+        batch_balance: bool = False,
         seed: int = 123,
     ) -> list[float]:
-        """Train with mini-batch Adam and return average loss per epoch."""
+        """Train with mini-batch Adam/AdamW, optional cosine LR, and batch-level Switch load balancing."""
         rng = random.Random(seed)
         history: list[float] = []
         data = list(train_data)
-        for _ in range(epochs):
+        for ep in range(epochs):
             rng.shuffle(data)
+            if cosine_lr and epochs > 1:
+                cur_lr = lr * (0.15 + 0.85 * 0.5 * (1.0 + math.cos(math.pi * ep / epochs)))
+            else:
+                cur_lr = lr
             epoch_loss = 0.0
             for start in range(0, len(data), batch_size):
                 batch = data[start : start + batch_size]
+                batch_avg_routes: list[list[float]] | None = None
+                if batch_balance and self.n_experts > 1 and self.load_balance_weight > 0.0:
+                    acc = [[0.0] * self.n_experts for _ in range(self.max_loops)]
+                    for ex in batch:
+                        c = self.forward_with_cache(ex.x, num_loops=self.max_loops, sparse_topk=False)
+                        for r, lc in enumerate(c["lap_caches"]):
+                            for e, pe in enumerate(lc["r_probs"]):
+                                acc[r][e] += pe
+                    inv_bs = 1.0 / max(1, len(batch))
+                    batch_avg_routes = [[v * inv_bs for v in row] for row in acc]
+
                 grads = {k: self._zeros_like(v) for k, v in self.params.items()}
                 for ex in batch:
-                    loss, grads, _ = self.loss_and_grads(ex, grads)
+                    loss, grads, _ = self.loss_and_grads(ex, grads, batch_avg_routes=batch_avg_routes)
                     epoch_loss += loss
-                self._adam_step(grads, len(batch), lr=lr, clip_norm=clip_norm)
+                self._adam_step(
+                    grads,
+                    len(batch),
+                    lr=cur_lr,
+                    clip_norm=clip_norm,
+                    weight_decay=weight_decay,
+                )
             history.append(epoch_loss / max(1, len(data)))
         return history
 
@@ -802,11 +873,13 @@ class VillageLoopedMoE:
         }
 
     def save_json(self, path: str) -> None:
-        """Persist model hyperparameters and weights to a JSON checkpoint."""
+        """Persist model hyperparameters and weights to a versioned JSON checkpoint."""
         import json
         from pathlib import Path
 
         payload = {
+            "schema_version": 4,
+            "model_type": "VillageLoopedMoE",
             "config": {
                 "d_in": self.d_in,
                 "d_model": self.d_model,
@@ -817,6 +890,7 @@ class VillageLoopedMoE:
                 "per_loop_router": self.per_loop_router,
                 "tie_weights": self.tie_weights,
                 "use_campfire": self.use_campfire,
+                "use_rmsnorm": self.use_rmsnorm,
                 "diversity_weight": self.diversity_weight,
                 "load_balance_weight": self.load_balance_weight,
                 "halt_conf_target": self.halt_conf_target,
@@ -832,11 +906,17 @@ class VillageLoopedMoE:
 
     @classmethod
     def load_json(cls, path: str) -> "VillageLoopedMoE":
-        """Load a model checkpoint saved by `save_json`."""
+        """Load a model checkpoint saved by `save_json` (compatible with v3 and v4 schemas)."""
         import json
         from pathlib import Path
 
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        model = cls(**payload["config"])
+        cfg = dict(payload["config"])
+        cfg.setdefault("use_rmsnorm", False)
+        model = cls(**cfg)
+        if set(payload["params"].keys()) != set(model.params.keys()):
+            missing = sorted(set(model.params.keys()) - set(payload["params"].keys()))
+            extra = sorted(set(payload["params"].keys()) - set(model.params.keys()))
+            raise ValueError(f"Checkpoint parameter mismatch (missing={missing}, extra={extra})")
         model.params = payload["params"]
         return model

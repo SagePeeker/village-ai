@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from .model import HUT_NAMES, Example, VillageLoopedMoE
-from .scheduler import Job, run_pressure_autoscaling
+from .scheduler import (
+    DEFAULT_HARD_QUEUE_THRESHOLD,
+    DEFAULT_SCALE_DOWN_COOLDOWN,
+    DEFAULT_WAIT_PRESSURE_TICKS,
+    Job,
+    run_pressure_autoscaling,
+)
 
 CONF_BUCKETS = ("high", "mid", "low")
 
@@ -43,8 +49,8 @@ class StopwatchReport:
 
 
 def _precompute_traces(
-    model: VillageLoopedMoE,
-    dataset: list[Example],
+    model: Any,
+    dataset: list[Any],
 ) -> tuple[list[str], list[list[bool]]]:
     buckets: list[str] = []
     ok_matrix: list[list[bool]] = []
@@ -62,7 +68,7 @@ def _precompute_traces(
 def _evaluate_confidence_policy(
     buckets: list[str],
     ok_matrix: list[list[bool]],
-    dataset: list[Example],
+    dataset: list[Any],
     policy: dict[str, int],
 ) -> tuple[float, float, dict[str, float], dict[str, int], dict[str, float]]:
     correct = 0
@@ -85,9 +91,9 @@ def _evaluate_confidence_policy(
 
 
 def train_stopwatch_bandit(
-    model: VillageLoopedMoE,
-    train_data: list[Example],
-    eval_data: list[Example],
+    model: Any,
+    train_data: list[Any],
+    eval_data: list[Any],
     guarded: bool,
     episodes: int = 1500,
     seed: int = 77,
@@ -158,9 +164,9 @@ def train_stopwatch_bandit(
 
 
 def compare_stopwatches(
-    model: VillageLoopedMoE,
-    train_data: list[Example],
-    eval_data: list[Example],
+    model: Any,
+    train_data: list[Any],
+    eval_data: list[Any],
 ) -> tuple[StopwatchReport, StopwatchReport]:
     pre = (_precompute_traces(model, train_data), _precompute_traces(model, eval_data))
     unguarded = train_stopwatch_bandit(model, train_data, eval_data, guarded=False, _precomputed=pre)
@@ -176,6 +182,7 @@ class LayoutTuneResult:
     best_comm_cost: float
     kept_new_layout: bool
     top_hut_pairs: list[tuple[str, str, int]]
+    saving_pct: float = 0.0
 
 
 def autotune_layout(
@@ -217,6 +224,8 @@ def autotune_layout(
 
     kept = best_cost < initial_cost
     final_order = best_order if kept else initial_order
+    final_cost = best_cost if kept else initial_cost
+    saving_pct = round(((initial_cost - final_cost) / initial_cost) * 100.0, 2) if initial_cost > 0 else 0.0
     top_pairs = [
         (HUT_NAMES[a], HUT_NAMES[b], cnt)
         for (a, b), cnt in sorted(pair_counts.items(), key=lambda kv: -kv[1])[:4]
@@ -225,9 +234,10 @@ def autotune_layout(
         initial_layout=[HUT_NAMES[i] for i in initial_order],
         best_layout=[HUT_NAMES[i] for i in final_order],
         initial_comm_cost=round(initial_cost, 2),
-        best_comm_cost=round(best_cost if kept else initial_cost, 2),
+        best_comm_cost=round(final_cost, 2),
         kept_new_layout=kept,
         top_hut_pairs=top_pairs,
+        saving_pct=saving_pct,
     )
 
 
@@ -242,31 +252,65 @@ class SchedulerTuneResult:
     default_cost: float
     best_cost: float
     kept_new_params: bool
+    held_out_default_score: float | None = None
+    held_out_best_score: float | None = None
 
 
-def autotune_scheduler_thresholds(workload: list[Job], slo_ticks: int = 6) -> SchedulerTuneResult:
-    """Grid-search autoscaling thresholds and keep strictly better measured (SLO + p95 + cost)."""
+def autotune_scheduler_thresholds(
+    workload: list[Job],
+    slo_ticks: int = 6,
+    holdout_workloads: list[list[Job]] | None = None,
+) -> SchedulerTuneResult:
+    """Grid-search autoscaling thresholds against REAL scheduler defaults.
+
+    If `holdout_workloads` is supplied, a candidate is kept ONLY if it improves
+    both the search workload AND the average score across held-out workloads.
+    """
     def score(m_p95: float, m_slo: int, m_cost: float) -> float:
         return round(m_slo * 25.0 + m_p95 * 4.0 + m_cost * 0.15, 2)
 
-    default_p = {"hard_queue_threshold": 2, "wait_pressure_ticks": 1}
-    d_m = run_pressure_autoscaling(workload, slo_ticks=slo_ticks, **default_p)
-    d_score = score(d_m.p95_latency_ticks, d_m.slo_violations, d_m.compute_cost_units)
+    def eval_params(wl: list[Job], params: dict[str, int]) -> tuple[float, Any]:
+        m = run_pressure_autoscaling(wl, slo_ticks=slo_ticks, **params)
+        return score(m.p95_latency_ticks, m.slo_violations, m.compute_cost_units), m
+
+    def avg_holdout(params: dict[str, int]) -> float | None:
+        if not holdout_workloads:
+            return None
+        scores = [eval_params(hw, params)[0] for hw in holdout_workloads]
+        return round(sum(scores) / len(scores), 2)
+
+    default_p = {
+        "hard_queue_threshold": DEFAULT_HARD_QUEUE_THRESHOLD,
+        "wait_pressure_ticks": DEFAULT_WAIT_PRESSURE_TICKS,
+        "scale_down_cooldown": DEFAULT_SCALE_DOWN_COOLDOWN,
+    }
+    d_score, d_m = eval_params(workload, default_p)
+    d_hold = avg_holdout(default_p)
 
     best_p = dict(default_p)
     best_m = d_m
     best_s = d_score
 
-    for hq in (1, 2, 3, 4):
+    for hq in (1, 2, 3, 4, 5, 6):
         for wp in (0, 1, 2, 3):
-            m = run_pressure_autoscaling(workload, hard_queue_threshold=hq, wait_pressure_ticks=wp, slo_ticks=slo_ticks)
-            s = score(m.p95_latency_ticks, m.slo_violations, m.compute_cost_units)
-            if s < best_s:
-                best_s = s
-                best_m = m
-                best_p = {"hard_queue_threshold": hq, "wait_pressure_ticks": wp}
+            for cd in (0, 1, 2):
+                cand = {
+                    "hard_queue_threshold": hq,
+                    "wait_pressure_ticks": wp,
+                    "scale_down_cooldown": cd,
+                }
+                s, m = eval_params(workload, cand)
+                if s < best_s:
+                    best_s = s
+                    best_m = m
+                    best_p = cand
 
-    kept = best_s < d_score
+    b_hold = avg_holdout(best_p) if best_p != default_p else d_hold
+    if holdout_workloads and d_hold is not None and b_hold is not None:
+        kept = best_s < d_score and b_hold <= d_hold
+    else:
+        kept = best_s < d_score
+
     return SchedulerTuneResult(
         default_params=default_p,
         best_params=best_p if kept else default_p,
@@ -277,4 +321,6 @@ def autotune_scheduler_thresholds(workload: list[Job], slo_ticks: int = 6) -> Sc
         default_cost=d_m.compute_cost_units,
         best_cost=(best_m.compute_cost_units if kept else d_m.compute_cost_units),
         kept_new_params=kept,
+        held_out_default_score=d_hold,
+        held_out_best_score=(b_hold if kept else d_hold),
     )

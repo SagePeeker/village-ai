@@ -16,6 +16,11 @@ from collections import deque
 from dataclasses import dataclass
 
 
+DEFAULT_HARD_QUEUE_THRESHOLD = 4
+DEFAULT_WAIT_PRESSURE_TICKS = 1
+DEFAULT_SCALE_DOWN_COOLDOWN = 0
+
+
 @dataclass
 class Job:
     job_id: int
@@ -38,6 +43,10 @@ class SchedulerMetrics:
     compute_cost_units: float
     autoscale_events: int
     worker_laps_done: int
+    tail_steals: int = 0
+    easy_p95_latency_ticks: float = 0.0
+    hard_p95_latency_ticks: float = 0.0
+    cost_per_job: float = 0.0
 
 
 def build_mixed_workload(
@@ -73,6 +82,14 @@ def build_mixed_workload(
     return jobs
 
 
+def _p95(vals: list[int]) -> float:
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    idx = min(len(s) - 1, max(0, math.ceil(0.95 * len(s)) - 1))
+    return round(float(s[idx]), 3)
+
+
 def _summarize(
     strategy: str,
     latencies: list[int],
@@ -82,10 +99,12 @@ def _summarize(
     autoscale_events: int,
     worker_laps_done: int,
     slo_ticks: int = 6,
+    tail_steals: int = 0,
+    easy_latencies: list[int] | None = None,
+    hard_latencies: list[int] | None = None,
 ) -> SchedulerMetrics:
     lat_sorted = sorted(latencies)
     n = len(lat_sorted)
-    p95_idx = min(n - 1, max(0, math.ceil(0.95 * n) - 1))
     slo_violations = sum(1 for x in lat_sorted if x > slo_ticks)
     return SchedulerMetrics(
         strategy=strategy,
@@ -93,12 +112,16 @@ def _summarize(
         total_ticks=total_ticks,
         throughput_jobs_per_tick=round(n / max(1, total_ticks), 3),
         avg_latency_ticks=round(sum(lat_sorted) / max(1, n), 3),
-        p95_latency_ticks=round(float(lat_sorted[p95_idx]), 3) if n else 0.0,
+        p95_latency_ticks=_p95(lat_sorted),
         slo_violations=slo_violations,
         wasted_lap_slots=wasted_lap_slots,
         compute_cost_units=round(compute_cost, 2),
         autoscale_events=autoscale_events,
         worker_laps_done=worker_laps_done,
+        tail_steals=tail_steals,
+        easy_p95_latency_ticks=_p95(easy_latencies or []),
+        hard_p95_latency_ticks=_p95(hard_latencies or []),
+        cost_per_job=round(compute_cost / max(1, n), 3),
     )
 
 
@@ -111,6 +134,8 @@ def run_naive_fixed_batching(
     pending = deque(sorted(workload, key=lambda j: (j.arrival_tick, j.job_id)))
     ready: deque[Job] = deque()
     latencies: list[int] = []
+    easy_lat: list[int] = []
+    hard_lat: list[int] = []
     wasted = 0
     worker_laps_done = 0
     compute_cost = 0.0
@@ -133,9 +158,22 @@ def run_naive_fixed_batching(
 
         tick += batch_len
         for j in batch:
-            latencies.append(tick - j.arrival_tick)
+            lat = tick - j.arrival_tick
+            latencies.append(lat)
+            (easy_lat if j.tier == 1 else hard_lat).append(lat)
 
-    return _summarize("naive_fixed_batch", latencies, tick, wasted, compute_cost, 0, worker_laps_done, slo_ticks)
+    return _summarize(
+        "naive_fixed_batch",
+        latencies,
+        tick,
+        wasted,
+        compute_cost,
+        0,
+        worker_laps_done,
+        slo_ticks,
+        easy_latencies=easy_lat,
+        hard_latencies=hard_lat,
+    )
 
 
 def run_continuous_active_packing(
@@ -147,6 +185,8 @@ def run_continuous_active_packing(
     ready: deque[Job] = deque()
     active: list[tuple[Job, int]] = []
     latencies: list[int] = []
+    easy_lat: list[int] = []
+    hard_lat: list[int] = []
     worker_laps_done = 0
     compute_cost = 0.0
     tick = 0
@@ -172,12 +212,25 @@ def run_continuous_active_packing(
         next_active: list[tuple[Job, int]] = []
         for j, rem in active:
             if rem <= 1:
-                latencies.append(tick - j.arrival_tick)
+                lat = tick - j.arrival_tick
+                latencies.append(lat)
+                (easy_lat if j.tier == 1 else hard_lat).append(lat)
             else:
                 next_active.append((j, rem - 1))
         active = next_active
 
-    return _summarize("continuous_active_packing", latencies, tick, 0, compute_cost, 0, worker_laps_done, slo_ticks)
+    return _summarize(
+        "continuous_active_packing",
+        latencies,
+        tick,
+        0,
+        compute_cost,
+        0,
+        worker_laps_done,
+        slo_ticks,
+        easy_latencies=easy_lat,
+        hard_latencies=hard_lat,
+    )
 
 
 def run_tiered_autoscaling(
@@ -197,6 +250,8 @@ def run_tiered_autoscaling(
     hard_active: list[tuple[Job, int]] = []
 
     latencies: list[int] = []
+    easy_lat: list[int] = []
+    hard_lat: list[int] = []
     worker_laps_done = 0
     compute_cost = 0.0
     borrowed = 0
@@ -244,7 +299,9 @@ def run_tiered_autoscaling(
         next_easy: list[tuple[Job, int]] = []
         for j, rem in easy_active:
             if rem <= 1:
-                latencies.append(tick - j.arrival_tick)
+                lat = tick - j.arrival_tick
+                latencies.append(lat)
+                (easy_lat if j.tier == 1 else hard_lat).append(lat)
             else:
                 next_easy.append((j, rem - 1))
         easy_active = next_easy
@@ -252,7 +309,9 @@ def run_tiered_autoscaling(
         next_hard: list[tuple[Job, int]] = []
         for j, rem in hard_active:
             if rem <= 1:
-                latencies.append(tick - j.arrival_tick)
+                lat = tick - j.arrival_tick
+                latencies.append(lat)
+                (easy_lat if j.tier == 1 else hard_lat).append(lat)
             else:
                 next_hard.append((j, rem - 1))
         hard_active = next_hard
@@ -266,6 +325,8 @@ def run_tiered_autoscaling(
         autoscale_events,
         worker_laps_done,
         slo_ticks,
+        easy_latencies=easy_lat,
+        hard_latencies=hard_lat,
     )
 
 
@@ -275,14 +336,15 @@ def run_pressure_autoscaling(
     base_hard_workers: int = 5,
     easy_cost_per_lap: float = 0.6,
     hard_cost_per_lap: float = 1.0,
-    hard_queue_threshold: int = 4,
-    wait_pressure_ticks: int = 1,
+    hard_queue_threshold: int = DEFAULT_HARD_QUEUE_THRESHOLD,
+    wait_pressure_ticks: int = DEFAULT_WAIT_PRESSURE_TICKS,
+    scale_down_cooldown: int = DEFAULT_SCALE_DOWN_COOLDOWN,
     rush_hour_lap_cap: int | None = None,
     slo_ticks: int = 6,
 ) -> SchedulerMetrics:
-    """v3 pressure-aware scheduler: scales on queue wait time + count, releases
-    borrowed workers if Easy queue waits, steals 1-lap tails on idle Easy workers,
-    and optionally caps loops under extreme rush-hour queue pressure.
+    """v4 pressure-aware scheduler: scales on queue wait time + count, releases
+    borrowed workers with optional cooldown hysteresis, steals 1-lap tails on idle
+    Easy workers (tracked in `tail_steals`), and optionally caps loops under rush-hour load.
     """
     pending = deque(sorted(workload, key=lambda j: (j.arrival_tick, j.job_id)))
     easy_q: deque[Job] = deque()
@@ -291,12 +353,16 @@ def run_pressure_autoscaling(
     hard_active: list[tuple[Job, int]] = []
 
     latencies: list[int] = []
+    easy_lat: list[int] = []
+    hard_lat: list[int] = []
     worker_laps_done = 0
     compute_cost = 0.0
     borrowed = 0
+    idle_hard_ticks = 0
     autoscale_events = 0
+    tail_steals = 0
     tick = 0
-    max_borrowed = base_easy_workers  # Can lend all idle Easy capacity during severe bursts.
+    max_borrowed = base_easy_workers
 
     while pending or easy_q or hard_q or easy_active or hard_active:
         while pending and pending[0].arrival_tick <= tick:
@@ -310,12 +376,17 @@ def run_pressure_autoscaling(
         easy_wait = (tick - easy_q[0].arrival_tick) if easy_q else 0
         target_borrow = borrowed
         if hard_q and (len(hard_q) >= hard_queue_threshold or hard_wait >= wait_pressure_ticks):
+            idle_hard_ticks = 0
             if easy_wait <= 1:
                 target_borrow = min(max_borrowed, max(borrowed + 1, min(len(hard_q), max_borrowed)))
             elif borrowed > 0:
                 target_borrow = borrowed - 1
         elif not hard_q and borrowed > 0:
-            target_borrow = 0
+            idle_hard_ticks += 1
+            if idle_hard_ticks > scale_down_cooldown:
+                target_borrow = 0
+        else:
+            idle_hard_ticks = 0
 
         if target_borrow != borrowed:
             autoscale_events += 1
@@ -338,13 +409,14 @@ def run_pressure_autoscaling(
             hard_active.append((j, laps))
 
         # 3. Bidirectional tail stealing: if an Easy worker is idle, grab a Hard job's
-        #    final lap (rem == 1) — never stalling multi-lap work!
+        #    final lap (rem == 1) so it finishes cheaper without stalling multi-lap work.
         if len(easy_active) < easy_cap and hard_active:
             for idx in range(len(hard_active) - 1, -1, -1):
                 if len(easy_active) >= easy_cap:
                     break
                 if hard_active[idx][1] == 1:
                     easy_active.append(hard_active.pop(idx))
+                    tail_steals += 1
 
         # 4. Also let idle Hard workers steal from Easy queue when Hard queue is empty.
         while len(hard_active) < hard_cap and easy_q:
@@ -364,7 +436,9 @@ def run_pressure_autoscaling(
         next_easy: list[tuple[Job, int]] = []
         for j, rem in easy_active:
             if rem <= 1:
-                latencies.append(tick - j.arrival_tick)
+                lat = tick - j.arrival_tick
+                latencies.append(lat)
+                (easy_lat if j.tier == 1 else hard_lat).append(lat)
             else:
                 next_easy.append((j, rem - 1))
         easy_active = next_easy
@@ -372,7 +446,9 @@ def run_pressure_autoscaling(
         next_hard: list[tuple[Job, int]] = []
         for j, rem in hard_active:
             if rem <= 1:
-                latencies.append(tick - j.arrival_tick)
+                lat = tick - j.arrival_tick
+                latencies.append(lat)
+                (easy_lat if j.tier == 1 else hard_lat).append(lat)
             else:
                 next_hard.append((j, rem - 1))
         hard_active = next_hard
@@ -386,6 +462,9 @@ def run_pressure_autoscaling(
         autoscale_events,
         worker_laps_done,
         slo_ticks,
+        tail_steals=tail_steals,
+        easy_latencies=easy_lat,
+        hard_latencies=hard_lat,
     )
 
 
@@ -396,3 +475,33 @@ def compare_schedulers(workload: list[Job], slo_ticks: int = 6) -> list[Schedule
         run_tiered_autoscaling(workload, slo_ticks=slo_ticks),
         run_pressure_autoscaling(workload, slo_ticks=slo_ticks),
     ]
+
+
+def evaluate_schedulers_multiseed(
+    seeds: tuple[int, ...] = (11, 29, 42, 73, 99),
+    n_jobs: int = 120,
+    slo_ticks: int = 6,
+) -> list[dict[str, float | int | str]]:
+    """Average scheduler metrics across multiple rush-hour traffic seeds."""
+    buckets: dict[str, list[SchedulerMetrics]] = {}
+    for seed in seeds:
+        wl = build_mixed_workload(seed=seed, n_jobs=n_jobs, rush_hour=True)
+        for m in compare_schedulers(wl, slo_ticks=slo_ticks):
+            buckets.setdefault(m.strategy, []).append(m)
+    rows: list[dict[str, float | int | str]] = []
+    for strategy, items in buckets.items():
+        n = len(items)
+        rows.append(
+            {
+                "strategy": strategy,
+                "seeds": n,
+                "avg_latency_ticks": round(sum(m.avg_latency_ticks for m in items) / n, 3),
+                "avg_p95_ticks": round(sum(m.p95_latency_ticks for m in items) / n, 3),
+                "avg_slo_violations": round(sum(m.slo_violations for m in items) / n, 2),
+                "max_slo_violations": max(m.slo_violations for m in items),
+                "avg_cost": round(sum(m.compute_cost_units for m in items) / n, 2),
+                "avg_tail_steals": round(sum(m.tail_steals for m in items) / n, 2),
+                "avg_autoscale_events": round(sum(m.autoscale_events for m in items) / n, 2),
+            }
+        )
+    return rows

@@ -1,7 +1,8 @@
 {
-  "version": "v3-multihop-checkpointed",
-  "runtime_seconds": 106.04,
+  "version": "v4-pointer-attention-bm25",
+  "runtime_seconds": 103.52,
   "checkpoint_path": "/home/antigravity/village-ai/results/village_model.json",
+  "pointer_checkpoint_path": "/home/antigravity/village-ai/results/pointer_model.json",
   "dataset": {
     "train_count": 192,
     "test_count": 64,
@@ -65,6 +66,37 @@
         },
         "2": {
           "accuracy": 0.825,
+          "avg_laps": 4.0,
+          "count": 40
+        },
+        "3": {
+          "accuracy": 0.9,
+          "avg_laps": 4.0,
+          "count": 40
+        }
+      }
+    },
+    "looped_moe_rmsnorm_batch_bal": {
+      "params": 1515,
+      "approx_kb_fp32": 5.92,
+      "accuracy": 0.8812,
+      "avg_laps": 4.0,
+      "cross_hut_switch_rate": 0.9625,
+      "switch_eligible": 160,
+      "hut_share": {
+        "Bird Hut": 0.237,
+        "Fish Hut": 0.244,
+        "Plant Hut": 0.231,
+        "Land Hut": 0.287
+      },
+      "by_tier": {
+        "1": {
+          "accuracy": 0.8875,
+          "avg_laps": 4.0,
+          "count": 80
+        },
+        "2": {
+          "accuracy": 0.85,
           "avg_laps": 4.0,
           "count": 40
         },
@@ -357,41 +389,361 @@
       }
     }
   },
-  "multihop": {
-    "train_count": 510,
-    "test_count": 300,
+  "pointer_sink": {
+    "n_nodes": 6,
+    "n_sinks": 2,
+    "train_count": 220,
+    "test_count": 120,
+    "ood_depth4_count": 40,
+    "checkpoint_path": "/home/antigravity/village-ai/results/pointer_model.json",
     "dense_1pass": {
-      "params": 1977,
-      "approx_kb_fp32": 7.72,
-      "accuracy": 0.6067,
+      "params": 447,
+      "approx_kb_fp32": 1.75,
+      "accuracy": 0.6583,
       "avg_laps": 1.0,
-      "cross_hut_switch_rate": 0.0,
-      "switch_eligible": 0,
-      "hut_share": {
-        "Bird Hut": 0.21,
-        "Fish Hut": 0.33,
-        "Plant Hut": 0.143,
-        "Land Hut": 0.317
-      },
       "by_tier": {
         "1": {
-          "accuracy": 0.68,
+          "accuracy": 0.8451,
           "avg_laps": 1.0,
-          "count": 100
+          "count": 71
         },
         "2": {
-          "accuracy": 0.5,
+          "accuracy": 0.359,
           "avg_laps": 1.0,
-          "count": 100
+          "count": 39
         },
         "3": {
-          "accuracy": 0.64,
+          "accuracy": 0.5,
           "avg_laps": 1.0,
-          "count": 100
+          "count": 10
         }
       },
-      "loss_end": 0.4068
+      "ood_depth4_accuracy": 0.375,
+      "loss_end": 0.3582
     },
+    "untied_3block": {
+      "params": 1119,
+      "approx_kb_fp32": 4.37,
+      "accuracy": 0.925,
+      "avg_laps": 3.0,
+      "by_tier": {
+        "1": {
+          "accuracy": 0.9718,
+          "avg_laps": 3.0,
+          "count": 71
+        },
+        "2": {
+          "accuracy": 0.8974,
+          "avg_laps": 3.0,
+          "count": 39
+        },
+        "3": {
+          "accuracy": 0.7,
+          "avg_laps": 3.0,
+          "count": 10
+        }
+      },
+      "ood_depth4_accuracy": 0.075,
+      "loss_end": 0.1611
+    },
+    "looped_1block": {
+      "params": 447,
+      "approx_kb_fp32": 1.75,
+      "accuracy": 0.9833,
+      "avg_laps": 3.0,
+      "by_tier": {
+        "1": {
+          "accuracy": 1.0,
+          "avg_laps": 3.0,
+          "count": 71
+        },
+        "2": {
+          "accuracy": 0.9744,
+          "avg_laps": 3.0,
+          "count": 39
+        },
+        "3": {
+          "accuracy": 0.9,
+          "avg_laps": 3.0,
+          "count": 10
+        }
+      },
+      "ood_depth4_accuracy": 0.825,
+      "loss_end": 0.3251
+    },
+    "looped_by_lap": {
+      "1": {
+        "params": 447,
+        "approx_kb_fp32": 1.75,
+        "accuracy": 0.6,
+        "avg_laps": 1.0,
+        "by_tier": {
+          "1": {
+            "accuracy": 1.0,
+            "avg_laps": 1.0,
+            "count": 71
+          },
+          "2": {
+            "accuracy": 0.0256,
+            "avg_laps": 1.0,
+            "count": 39
+          },
+          "3": {
+            "accuracy": 0.0,
+            "avg_laps": 1.0,
+            "count": 10
+          }
+        }
+      },
+      "2": {
+        "params": 447,
+        "approx_kb_fp32": 1.75,
+        "accuracy": 0.875,
+        "avg_laps": 2.0,
+        "by_tier": {
+          "1": {
+            "accuracy": 1.0,
+            "avg_laps": 2.0,
+            "count": 71
+          },
+          "2": {
+            "accuracy": 0.8718,
+            "avg_laps": 2.0,
+            "count": 39
+          },
+          "3": {
+            "accuracy": 0.0,
+            "avg_laps": 2.0,
+            "count": 10
+          }
+        }
+      },
+      "3": {
+        "params": 447,
+        "approx_kb_fp32": 1.75,
+        "accuracy": 0.9833,
+        "avg_laps": 3.0,
+        "by_tier": {
+          "1": {
+            "accuracy": 1.0,
+            "avg_laps": 3.0,
+            "count": 71
+          },
+          "2": {
+            "accuracy": 0.9744,
+            "avg_laps": 3.0,
+            "count": 39
+          },
+          "3": {
+            "accuracy": 0.9,
+            "avg_laps": 3.0,
+            "count": 10
+          }
+        }
+      }
+    },
+    "looped_adaptive": {
+      "t_0.65": {
+        "params": 447,
+        "approx_kb_fp32": 1.75,
+        "accuracy": 0.7083,
+        "avg_laps": 1.392,
+        "by_tier": {
+          "1": {
+            "accuracy": 1.0,
+            "avg_laps": 1.282,
+            "count": 71
+          },
+          "2": {
+            "accuracy": 0.2564,
+            "avg_laps": 1.359,
+            "count": 39
+          },
+          "3": {
+            "accuracy": 0.4,
+            "avg_laps": 2.3,
+            "count": 10
+          }
+        }
+      },
+      "t_0.85": {
+        "params": 447,
+        "approx_kb_fp32": 1.75,
+        "accuracy": 0.875,
+        "avg_laps": 2.0,
+        "by_tier": {
+          "1": {
+            "accuracy": 1.0,
+            "avg_laps": 1.817,
+            "count": 71
+          },
+          "2": {
+            "accuracy": 0.6923,
+            "avg_laps": 2.179,
+            "count": 39
+          },
+          "3": {
+            "accuracy": 0.7,
+            "avg_laps": 2.6,
+            "count": 10
+          }
+        }
+      }
+    },
+    "stopwatch": {
+      "unguarded": {
+        "mode": "unguarded_stopwatch",
+        "learned_gears_by_confidence": {
+          "high": 1,
+          "mid": 1,
+          "low": 1
+        },
+        "eval_accuracy": 0.6,
+        "eval_avg_laps": 1.0,
+        "eval_bucket_accuracy": {
+          "high": 0.641,
+          "mid": 0.5833,
+          "low": 0.4444
+        },
+        "eval_bucket_counts": {
+          "high": 78,
+          "mid": 24,
+          "low": 18
+        },
+        "eval_tier_accuracy": {
+          "1": 1.0,
+          "2": 0.0256,
+          "3": 0.0
+        },
+        "total_berries": -2540.5
+      },
+      "guarded": {
+        "mode": "guarded_stopwatch",
+        "learned_gears_by_confidence": {
+          "high": 2,
+          "mid": 3,
+          "low": 3
+        },
+        "eval_accuracy": 0.9417,
+        "eval_avg_laps": 2.35,
+        "eval_bucket_accuracy": {
+          "high": 0.9231,
+          "mid": 0.9583,
+          "low": 1.0
+        },
+        "eval_bucket_counts": {
+          "high": 78,
+          "mid": 24,
+          "low": 18
+        },
+        "eval_tier_accuracy": {
+          "1": 1.0,
+          "2": 0.9487,
+          "3": 0.5
+        },
+        "total_berries": 17575.9
+      }
+    },
+    "sample_depth3_trace": {
+      "query_name": "s4_d3_g(0, 5, 2, 0, 1, 2)",
+      "predicted_label": 0,
+      "predicted_class": "node_0",
+      "true_label": 2,
+      "correct": false,
+      "confidence": 0.6416,
+      "laps_used": 3,
+      "lap1_confidence": 0.9485,
+      "lap1_entropy": 0.2589,
+      "lap_routes": [
+        [
+          [
+            "node_4",
+            0.724
+          ]
+        ],
+        [
+          [
+            "node_1",
+            0.716
+          ]
+        ],
+        [
+          [
+            "node_3",
+            0.347
+          ]
+        ]
+      ],
+      "lap_gates": [],
+      "lap_halt_probs": [
+        0.417,
+        0.288,
+        0.565
+      ],
+      "lap_campfire_norm": [],
+      "latent_delta_norms": [
+        3.128,
+        3.484,
+        2.389
+      ],
+      "switched_expert_between_laps": true
+    },
+    "sample_ood_depth4_trace": {
+      "query_name": "s2_d4_g(1, 1, 3, 5, 4, 0)",
+      "predicted_label": 1,
+      "predicted_class": "node_1",
+      "true_label": 1,
+      "correct": true,
+      "confidence": 0.8733,
+      "laps_used": 4,
+      "lap1_confidence": 0.4186,
+      "lap1_entropy": 1.4434,
+      "lap_routes": [
+        [
+          [
+            "node_2",
+            0.497
+          ]
+        ],
+        [
+          [
+            "node_3",
+            0.588
+          ]
+        ],
+        [
+          [
+            "node_5",
+            0.654
+          ]
+        ],
+        [
+          [
+            "node_0",
+            0.923
+          ]
+        ]
+      ],
+      "lap_gates": [],
+      "lap_halt_probs": [
+        0.135,
+        0.685,
+        0.923,
+        0.751
+      ],
+      "lap_campfire_norm": [],
+      "latent_delta_norms": [
+        2.143,
+        1.689,
+        2.415,
+        3.284
+      ],
+      "switched_expert_between_laps": true
+    }
+  },
+  "mlp_multihop_baseline": {
+    "train_count": 510,
+    "test_count": 300,
     "looped_3lap": {
       "params": 2081,
       "approx_kb_fp32": 8.13,
@@ -423,268 +775,18 @@
         }
       },
       "loss_end": 0.9505
-    },
-    "untied_3block": {
-      "params": 5201,
-      "approx_kb_fp32": 20.32,
-      "accuracy": 0.5567,
-      "avg_laps": 3.0,
-      "cross_hut_switch_rate": 0.9067,
-      "switch_eligible": 300,
-      "hut_share": {
-        "Bird Hut": 0.276,
-        "Fish Hut": 0.326,
-        "Plant Hut": 0.223,
-        "Land Hut": 0.176
-      },
-      "by_tier": {
-        "1": {
-          "accuracy": 0.59,
-          "avg_laps": 3.0,
-          "count": 100
-        },
-        "2": {
-          "accuracy": 0.5,
-          "avg_laps": 3.0,
-          "count": 100
-        },
-        "3": {
-          "accuracy": 0.58,
-          "avg_laps": 3.0,
-          "count": 100
-        }
-      },
-      "loss_end": 0.7302
-    },
-    "looped_by_lap": {
-      "1": {
-        "params": 2081,
-        "approx_kb_fp32": 8.13,
-        "accuracy": 0.6,
-        "avg_laps": 1.0,
-        "cross_hut_switch_rate": 0.0,
-        "switch_eligible": 0,
-        "hut_share": {
-          "Bird Hut": 0.117,
-          "Fish Hut": 0.43,
-          "Plant Hut": 0.437,
-          "Land Hut": 0.017
-        },
-        "by_tier": {
-          "1": {
-            "accuracy": 0.66,
-            "avg_laps": 1.0,
-            "count": 100
-          },
-          "2": {
-            "accuracy": 0.49,
-            "avg_laps": 1.0,
-            "count": 100
-          },
-          "3": {
-            "accuracy": 0.65,
-            "avg_laps": 1.0,
-            "count": 100
-          }
-        }
-      },
-      "2": {
-        "params": 2081,
-        "approx_kb_fp32": 8.13,
-        "accuracy": 0.5767,
-        "avg_laps": 2.0,
-        "cross_hut_switch_rate": 0.9667,
-        "switch_eligible": 300,
-        "hut_share": {
-          "Bird Hut": 0.188,
-          "Fish Hut": 0.245,
-          "Plant Hut": 0.227,
-          "Land Hut": 0.34
-        },
-        "by_tier": {
-          "1": {
-            "accuracy": 0.67,
-            "avg_laps": 2.0,
-            "count": 100
-          },
-          "2": {
-            "accuracy": 0.46,
-            "avg_laps": 2.0,
-            "count": 100
-          },
-          "3": {
-            "accuracy": 0.6,
-            "avg_laps": 2.0,
-            "count": 100
-          }
-        }
-      },
-      "3": {
-        "params": 2081,
-        "approx_kb_fp32": 8.13,
-        "accuracy": 0.5867,
-        "avg_laps": 3.0,
-        "cross_hut_switch_rate": 0.9667,
-        "switch_eligible": 300,
-        "hut_share": {
-          "Bird Hut": 0.163,
-          "Fish Hut": 0.327,
-          "Plant Hut": 0.269,
-          "Land Hut": 0.241
-        },
-        "by_tier": {
-          "1": {
-            "accuracy": 0.71,
-            "avg_laps": 3.0,
-            "count": 100
-          },
-          "2": {
-            "accuracy": 0.45,
-            "avg_laps": 3.0,
-            "count": 100
-          },
-          "3": {
-            "accuracy": 0.6,
-            "avg_laps": 3.0,
-            "count": 100
-          }
-        }
-      }
-    },
-    "stopwatch": {
-      "unguarded": {
-        "mode": "unguarded_stopwatch",
-        "learned_gears_by_confidence": {
-          "high": 1,
-          "mid": 1,
-          "low": 1
-        },
-        "eval_accuracy": 0.6,
-        "eval_avg_laps": 1.0,
-        "eval_bucket_accuracy": {
-          "high": 0.7754,
-          "mid": 0.5534,
-          "low": 0.2712
-        },
-        "eval_bucket_counts": {
-          "high": 138,
-          "mid": 103,
-          "low": 59
-        },
-        "eval_tier_accuracy": {
-          "1": 0.66,
-          "2": 0.49,
-          "3": 0.65
-        },
-        "total_berries": -2126.0
-      },
-      "guarded": {
-        "mode": "guarded_stopwatch",
-        "learned_gears_by_confidence": {
-          "high": 1,
-          "mid": 3,
-          "low": 3
-        },
-        "eval_accuracy": 0.59,
-        "eval_avg_laps": 2.08,
-        "eval_bucket_accuracy": {
-          "high": 0.7754,
-          "mid": 0.466,
-          "low": 0.3729
-        },
-        "eval_bucket_counts": {
-          "high": 138,
-          "mid": 103,
-          "low": 59
-        },
-        "eval_tier_accuracy": {
-          "1": 0.71,
-          "2": 0.45,
-          "3": 0.61
-        },
-        "total_berries": 16116.7
-      }
-    },
-    "sample_3hop_trace": {
-      "query_name": "s2_k3_g(2, 0, 0, 3)",
-      "predicted_label": 0,
-      "predicted_class": "node_0",
-      "true_label": 0,
-      "correct": true,
-      "confidence": 0.9837,
-      "laps_used": 3,
-      "lap1_confidence": 0.9813,
-      "lap1_entropy": 0.1004,
-      "lap_routes": [
-        [
-          [
-            "Plant Hut",
-            0.933
-          ],
-          [
-            "Fish Hut",
-            0.067
-          ]
-        ],
-        [
-          [
-            "Bird Hut",
-            0.929
-          ],
-          [
-            "Fish Hut",
-            0.071
-          ]
-        ],
-        [
-          [
-            "Land Hut",
-            0.822
-          ],
-          [
-            "Fish Hut",
-            0.178
-          ]
-        ]
-      ],
-      "lap_gates": [
-        {
-          "Fish Hut": 0.414,
-          "Plant Hut": 0.509
-        },
-        {
-          "Bird Hut": 0.453,
-          "Fish Hut": 0.361
-        },
-        {
-          "Fish Hut": 0.378,
-          "Land Hut": 0.61
-        }
-      ],
-      "lap_halt_probs": [
-        0.83,
-        0.894,
-        0.859
-      ],
-      "lap_campfire_norm": [
-        1.804,
-        1.981,
-        2.04
-      ],
-      "latent_delta_norms": [
-        1.3,
-        0.895,
-        0.843
-      ],
-      "switched_expert_between_laps": true
     }
   },
   "nl_demos": [
     {
       "prompt": "ant",
       "answer_text": "simple_land_insect (confidence 100%, 1 lap(s))",
+      "raw_trait_cues": {
+        "runs_on_land": 0.9,
+        "tiny": 1.0
+      },
       "cave_wall_hit": "ant tiny six-legged land insect lifts weight soil",
-      "rag_score": 0.813,
+      "rag_score": 4.531,
       "laps_used": 1,
       "lap1_confidence": 0.9968,
       "latent_delta_norms": [
@@ -713,29 +815,33 @@
       "checklist_picked": null
     },
     {
-      "prompt": "why does a penguin swim like a fish",
+      "prompt": "why does a pengun swim like a fish",
       "answer_text": "swimming_bird (confidence 99%, 1 lap(s))",
+      "raw_trait_cues": {
+        "swims": 1.0,
+        "multi_step": 0.5
+      },
       "cave_wall_hit": "penguin flightless bird feathers dense bones flipper wings swim fish water",
-      "rag_score": 1.208,
+      "rag_score": 4.255,
       "laps_used": 1,
-      "lap1_confidence": 0.9948,
+      "lap1_confidence": 0.9876,
       "latent_delta_norms": [
-        1.55
+        1.51
       ],
       "lap_routes": [
         [
           [
             "Land Hut",
-            0.525
+            0.561
           ],
           [
             "Plant Hut",
-            0.475
+            0.439
           ]
         ]
       ],
       "lap_campfire_norm": [
-        2.301
+        2.187
       ],
       "lap_halt_probs": [
         0.998
@@ -745,10 +851,53 @@
       "checklist_picked": null
     },
     {
+      "prompt": "venus flytrap",
+      "answer_text": "special_plant_query (confidence 97%, 1 lap(s))",
+      "raw_trait_cues": {
+        "roots": 0.85,
+        "leaves": 0.9,
+        "multi_step": 0.95
+      },
+      "cave_wall_hit": "venus flytrap carnivorous plant roots hinged leaves traps insects red",
+      "rag_score": 7.846,
+      "laps_used": 1,
+      "lap1_confidence": 0.9724,
+      "latent_delta_norms": [
+        1.408
+      ],
+      "lap_routes": [
+        [
+          [
+            "Land Hut",
+            0.507
+          ],
+          [
+            "Plant Hut",
+            0.493
+          ]
+        ]
+      ],
+      "lap_campfire_norm": [
+        2.422
+      ],
+      "lap_halt_probs": [
+        1.0
+      ],
+      "switched": false,
+      "checklist_summary": null,
+      "checklist_picked": null
+    },
+    {
       "prompt": "heavy semi-aquatic animal that walks on land and swims in rivers",
       "answer_text": "heavy_semi_aquatic (confidence 100%, 1 lap(s))",
+      "raw_trait_cues": {
+        "swims": 1.0,
+        "runs_on_land": 0.9,
+        "heavy": 1.0,
+        "multi_step": 0.9
+      },
       "cave_wall_hit": "hippopotamus heavy semi-aquatic mammal walks land swims submerged rivers water",
-      "rag_score": 1.558,
+      "rag_score": 13.93,
       "laps_used": 1,
       "lap1_confidence": 0.9957,
       "latent_delta_norms": [
@@ -779,27 +928,33 @@
     {
       "prompt": "find 1 red Afghan apple out of 10",
       "answer_text": "Checklist result: {'start': 10, 'color=red': 3, 'origin=Afghan_out_of_3': 1, 'final_picked': 1}",
+      "raw_trait_cues": {
+        "leaves": 0.6,
+        "red": 1.0,
+        "origin_afghan": 1.0,
+        "multi_step": 1.0
+      },
       "cave_wall_hit": "red Afghan apple crispness 182g",
-      "rag_score": 1.417,
+      "rag_score": 5.286,
       "laps_used": 1,
-      "lap1_confidence": 0.991,
+      "lap1_confidence": 0.996,
       "latent_delta_norms": [
-        1.442
+        1.498
       ],
       "lap_routes": [
         [
           [
-            "Land Hut",
-            0.506
+            "Plant Hut",
+            0.521
           ],
           [
-            "Plant Hut",
-            0.494
+            "Land Hut",
+            0.479
           ]
         ]
       ],
       "lap_campfire_norm": [
-        2.41
+        2.491
       ],
       "lap_halt_probs": [
         1.0
@@ -821,29 +976,83 @@
       ]
     },
     {
-      "prompt": "find 2 red Kashmiri apples over 180g out of 10000",
-      "answer_text": "Checklist result: {'start': 10000, 'color=red': 2540, 'origin=Kashmiri_out_of_2540': 443, 'weight_g>=180_out_of_443': 233, 'final_picked': 2}",
-      "cave_wall_hit": "red Kashmiri apple crispness 175g",
-      "rag_score": 1.295,
+      "prompt": "show all green Afghan apples out of 10",
+      "answer_text": "Checklist result: {'start': 10, 'color=green': 4, 'origin=Afghan_out_of_4': 1, 'final_picked': 1}",
+      "raw_trait_cues": {
+        "leaves": 0.6,
+        "origin_afghan": 1.0,
+        "multi_step": 1.0
+      },
+      "cave_wall_hit": "green Afghan apple crispness 168g",
+      "rag_score": 4.627,
       "laps_used": 1,
-      "lap1_confidence": 0.9463,
+      "lap1_confidence": 0.9892,
       "latent_delta_norms": [
-        1.406
+        1.426
       ],
       "lap_routes": [
         [
           [
             "Land Hut",
-            0.606
+            0.551
           ],
           [
             "Plant Hut",
-            0.394
+            0.449
           ]
         ]
       ],
       "lap_campfire_norm": [
-        2.282
+        2.358
+      ],
+      "lap_halt_probs": [
+        1.0
+      ],
+      "switched": false,
+      "checklist_summary": {
+        "start": 10,
+        "color=green": 4,
+        "origin=Afghan_out_of_4": 1,
+        "final_picked": 1
+      },
+      "checklist_picked": [
+        {
+          "id": "A04",
+          "color": "green",
+          "origin": "Afghan",
+          "weight_g": 168
+        }
+      ]
+    },
+    {
+      "prompt": "find 2 red Kashmiri apples over 180g out of 10000",
+      "answer_text": "Checklist result: {'start': 10000, 'color=red': 2540, 'origin=Kashmiri_out_of_2540': 443, 'weight_g>=180_out_of_443': 233, 'final_picked': 2}",
+      "raw_trait_cues": {
+        "leaves": 0.6,
+        "red": 1.0,
+        "multi_step": 1.0
+      },
+      "cave_wall_hit": "red Kashmiri apple crispness 175g",
+      "rag_score": 5.124,
+      "laps_used": 1,
+      "lap1_confidence": 0.9893,
+      "latent_delta_norms": [
+        1.439
+      ],
+      "lap_routes": [
+        [
+          [
+            "Land Hut",
+            0.542
+          ],
+          [
+            "Plant Hut",
+            0.458
+          ]
+        ]
+      ],
+      "lap_campfire_norm": [
+        2.373
       ],
       "lap_halt_probs": [
         1.0
@@ -868,6 +1077,63 @@
           "color": "red",
           "origin": "Kashmiri",
           "weight_g": 220
+        }
+      ]
+    },
+    {
+      "prompt": "find 2 red Kashmiri apples between 165g and 195g out of 10000",
+      "answer_text": "Checklist result: {'start': 10000, 'color=red': 2540, 'origin=Kashmiri_out_of_2540': 443, 'weight_g>=165_out_of_443': 310, 'weight_g<=195_out_of_310': 163, 'final_picked': 2}",
+      "raw_trait_cues": {
+        "leaves": 0.6,
+        "red": 1.0,
+        "multi_step": 1.0
+      },
+      "cave_wall_hit": "red Kashmiri apple crispness 175g",
+      "rag_score": 5.124,
+      "laps_used": 1,
+      "lap1_confidence": 0.9893,
+      "latent_delta_norms": [
+        1.439
+      ],
+      "lap_routes": [
+        [
+          [
+            "Land Hut",
+            0.542
+          ],
+          [
+            "Plant Hut",
+            0.458
+          ]
+        ]
+      ],
+      "lap_campfire_norm": [
+        2.373
+      ],
+      "lap_halt_probs": [
+        1.0
+      ],
+      "switched": false,
+      "checklist_summary": {
+        "start": 10000,
+        "color=red": 2540,
+        "origin=Kashmiri_out_of_2540": 443,
+        "weight_g>=165_out_of_443": 310,
+        "weight_g<=195_out_of_310": 163,
+        "final_picked": 2
+      },
+      "checklist_picked": [
+        {
+          "id": "A00063",
+          "color": "red",
+          "origin": "Kashmiri",
+          "weight_g": 168
+        },
+        {
+          "id": "A00086",
+          "color": "red",
+          "origin": "Kashmiri",
+          "weight_g": 188
         }
       ]
     }
@@ -955,7 +1221,11 @@
       "wasted_lap_slots": 271,
       "compute_cost_units": 512.0,
       "autoscale_events": 0,
-      "worker_laps_done": 241
+      "worker_laps_done": 241,
+      "tail_steals": 0,
+      "easy_p95_latency_ticks": 12.0,
+      "hard_p95_latency_ticks": 12.0,
+      "cost_per_job": 4.267
     },
     {
       "strategy": "continuous_active_packing",
@@ -968,7 +1238,11 @@
       "wasted_lap_slots": 0,
       "compute_cost_units": 241.0,
       "autoscale_events": 0,
-      "worker_laps_done": 241
+      "worker_laps_done": 241,
+      "tail_steals": 0,
+      "easy_p95_latency_ticks": 1.0,
+      "hard_p95_latency_ticks": 4.0,
+      "cost_per_job": 2.008
     },
     {
       "strategy": "tiered_lanes_autoscaling",
@@ -981,7 +1255,11 @@
       "wasted_lap_slots": 0,
       "compute_cost_units": 220.2,
       "autoscale_events": 4,
-      "worker_laps_done": 241
+      "worker_laps_done": 241,
+      "tail_steals": 0,
+      "easy_p95_latency_ticks": 1.0,
+      "hard_p95_latency_ticks": 5.0,
+      "cost_per_job": 1.835
     },
     {
       "strategy": "pressure_aware_autoscaling",
@@ -994,7 +1272,11 @@
       "wasted_lap_slots": 0,
       "compute_cost_units": 208.2,
       "autoscale_events": 4,
-      "worker_laps_done": 241
+      "worker_laps_done": 241,
+      "tail_steals": 35,
+      "easy_p95_latency_ticks": 2.0,
+      "hard_p95_latency_ticks": 5.0,
+      "cost_per_job": 1.735
     }
   ],
   "scheduler_rush_hour_capped": {
@@ -1008,8 +1290,58 @@
     "wasted_lap_slots": 0,
     "compute_cost_units": 206.2,
     "autoscale_events": 4,
-    "worker_laps_done": 239
+    "worker_laps_done": 239,
+    "tail_steals": 35,
+    "easy_p95_latency_ticks": 2.0,
+    "hard_p95_latency_ticks": 4.0,
+    "cost_per_job": 1.718
   },
+  "scheduler_multiseed": [
+    {
+      "strategy": "naive_fixed_batch",
+      "seeds": 5,
+      "avg_latency_ticks": 8.0,
+      "avg_p95_ticks": 12.0,
+      "avg_slo_violations": 80.0,
+      "max_slo_violations": 80,
+      "avg_cost": 512.0,
+      "avg_tail_steals": 0.0,
+      "avg_autoscale_events": 0.0
+    },
+    {
+      "strategy": "continuous_active_packing",
+      "seeds": 5,
+      "avg_latency_ticks": 1.932,
+      "avg_p95_ticks": 4.4,
+      "avg_slo_violations": 0.0,
+      "max_slo_violations": 0,
+      "avg_cost": 218.4,
+      "avg_tail_steals": 0.0,
+      "avg_autoscale_events": 0.0
+    },
+    {
+      "strategy": "tiered_lanes_autoscaling",
+      "seeds": 5,
+      "avg_latency_ticks": 2.122,
+      "avg_p95_ticks": 5.0,
+      "avg_slo_violations": 1.6,
+      "max_slo_violations": 5,
+      "avg_cost": 192.96,
+      "avg_tail_steals": 0.0,
+      "avg_autoscale_events": 4.0
+    },
+    {
+      "strategy": "pressure_aware_autoscaling",
+      "seeds": 5,
+      "avg_latency_ticks": 1.978,
+      "avg_p95_ticks": 4.4,
+      "avg_slo_violations": 0.0,
+      "max_slo_violations": 0,
+      "avg_cost": 183.44,
+      "avg_tail_steals": 27.8,
+      "avg_autoscale_events": 3.0
+    }
+  ],
   "stopwatch": {
     "unguarded": {
       "mode": "unguarded_stopwatch",
@@ -1101,23 +1433,28 @@
         "Land Hut",
         117
       ]
-    ]
+    ],
+    "saving_pct": 0.0
   },
   "scheduler_autotuner": {
     "default_params": {
-      "hard_queue_threshold": 2,
-      "wait_pressure_ticks": 1
+      "hard_queue_threshold": 4,
+      "wait_pressure_ticks": 1,
+      "scale_down_cooldown": 0
     },
     "best_params": {
       "hard_queue_threshold": 4,
-      "wait_pressure_ticks": 1
+      "wait_pressure_ticks": 1,
+      "scale_down_cooldown": 0
     },
-    "default_score": 48.19,
+    "default_score": 47.23,
     "best_score": 47.23,
     "default_p95": 4.0,
     "best_p95": 4.0,
-    "default_cost": 214.6,
+    "default_cost": 208.2,
     "best_cost": 208.2,
-    "kept_new_params": true
+    "kept_new_params": false,
+    "held_out_default_score": 44.59,
+    "held_out_best_score": 44.59
   }
 }

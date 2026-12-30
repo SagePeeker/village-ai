@@ -19,18 +19,18 @@ from .memory import CaveWallMemory, generate_apple_inventory
 from .model import InferenceTrace, TRAIT_NAMES, VillageLoopedMoE, archetype_vector
 
 TRAIT_KEYWORDS: dict[str, list[tuple[str, float]]] = {
-    "feathers": [("feather", 1.0), ("bird", 0.9), ("wings", 0.6), ("beak", 0.9), ("penguin", 1.0), ("eagle", 1.0), ("ostrich", 1.0), ("emu", 1.0), ("puffin", 1.0), ("sparrow", 1.0)],
-    "swims": [("swim", 1.0), ("water", 0.8), ("river", 0.8), ("submerged", 0.9), ("flipper", 0.9), ("fish", 0.9), ("penguin", 0.95), ("salmon", 1.0), ("trout", 1.0), ("hippo", 0.8), ("walrus", 0.9)],
-    "flies": [("fly", 0.95), ("flies", 0.95), ("soar", 1.0), ("sky", 0.8), ("eagle", 1.0), ("sparrow", 0.95)],
-    "runs_on_land": [("land", 0.9), ("walk", 0.8), ("run", 0.9), ("legs", 0.8), ("ant", 0.9), ("beetle", 0.85), ("ostrich", 0.95), ("hippo", 0.8), ("insect", 0.7)],
-    "fins": [("fin", 1.0), ("gill", 0.9), ("salmon", 1.0), ("trout", 0.95), ("upstream", 0.8)],
-    "roots": [("root", 1.0), ("tree", 0.9), ("oak", 1.0), ("grass", 0.9), ("plant", 0.7), ("flytrap", 0.85)],
-    "leaves": [("leaf", 1.0), ("leaves", 1.0), ("tree", 0.9), ("oak", 1.0), ("grass", 1.0), ("plant", 0.85), ("apple", 0.6), ("flytrap", 0.9)],
-    "red": [("red", 1.0), ("crimson", 0.9)],
-    "origin_afghan": [("afghan", 1.0), ("kabul", 0.9)],
-    "tiny": [("tiny", 1.0), ("small", 0.8), ("ant", 1.0), ("beetle", 0.95), ("sparrow", 0.7), ("insect", 0.8)],
-    "heavy": [("heavy", 1.0), ("giant", 0.9), ("big", 0.7), ("hippo", 1.0), ("walrus", 0.95), ("oak", 0.8), ("dense", 0.6)],
-    "multi_step": [("find", 0.8), ("out of", 1.0), ("count", 0.9), ("why", 0.5), ("like a", 0.5), ("traps", 0.9), ("afghan", 0.8), ("semi-aquatic", 0.9), ("hippo", 0.9), ("flytrap", 0.95)],
+    "feathers": [(r"\bfeather(?:s|ed)?\b", 1.0), (r"\bbird(?:s)?\b", 0.9), (r"\bwings?\b", 0.6), (r"\bbeak(?:s)?\b", 0.9), (r"\bpenguin(?:s)?\b", 1.0), (r"\beagle(?:s)?\b", 1.0), (r"\bostrich(?:es)?\b", 1.0), (r"\bemus?\b", 1.0), (r"\bpuffin(?:s)?\b", 1.0), (r"\bsparrow(?:s)?\b", 1.0)],
+    "swims": [(r"\bswim(?:s|ming|mer)?\b", 1.0), (r"\bwater\b", 0.8), (r"\briver(?:s)?\b", 0.8), (r"\bsubmerged\b", 0.9), (r"\bflipper(?:s)?\b", 0.9), (r"\bfish(?:es)?\b", 0.9), (r"\bpenguin(?:s)?\b", 0.95), (r"\bsalmon\b", 1.0), (r"\btrout\b", 1.0), (r"\bhippo(?:potamus)?\b", 0.8), (r"\bwalrus(?:es)?\b", 0.9)],
+    "flies": [(r"\bfl(?:y|ies|ying)\b", 0.95), (r"\bsoar(?:s|ing)?\b", 1.0), (r"\bsky\b", 0.8), (r"\beagle(?:s)?\b", 1.0), (r"\bsparrow(?:s)?\b", 0.95)],
+    "runs_on_land": [(r"\bland\b", 0.9), (r"\bwalk(?:s|ing)?\b", 0.8), (r"\brun(?:s|ning)?\b", 0.9), (r"\blegs?\b", 0.8), (r"\bant(?:s)?\b", 0.9), (r"\bbeetle(?:s)?\b", 0.85), (r"\bostrich(?:es)?\b", 0.95), (r"\bhippo(?:potamus)?\b", 0.8), (r"\binsect(?:s)?\b", 0.7)],
+    "fins": [(r"\bfin(?:s|ned)?\b", 1.0), (r"\bgill(?:s)?\b", 0.9), (r"\bsalmon\b", 1.0), (r"\btrout\b", 0.95), (r"\bupstream\b", 0.8)],
+    "roots": [(r"\broot(?:s|ed)?\b", 1.0), (r"\btree(?:s)?\b", 0.9), (r"\boak(?:s)?\b", 1.0), (r"\bgrass\b", 0.9), (r"\bplant(?:s)?\b", 0.7), (r"\bflytrap(?:s)?\b", 0.85)],
+    "leaves": [(r"\bleaf\b", 1.0), (r"\bleaves\b", 1.0), (r"\bleafy\b", 1.0), (r"\btree(?:s)?\b", 0.9), (r"\boak(?:s)?\b", 1.0), (r"\bgrass\b", 1.0), (r"\bplant(?:s)?\b", 0.85), (r"\bapple(?:s)?\b", 0.6), (r"\bflytrap(?:s)?\b", 0.9)],
+    "red": [(r"\bred\b", 1.0), (r"\bcrimson\b", 0.9)],
+    "origin_afghan": [(r"\bafghan(?:s)?\b", 1.0), (r"\bkabul\b", 0.9)],
+    "tiny": [(r"\btiny\b", 1.0), (r"\bsmall\b", 0.8), (r"\bant(?:s)?\b", 1.0), (r"\bbeetle(?:s)?\b", 0.95), (r"\bsparrow(?:s)?\b", 0.7), (r"\binsect(?:s)?\b", 0.8)],
+    "heavy": [(r"\bheavy\b", 1.0), (r"\bgiant\b", 0.9), (r"\bbig\b", 0.7), (r"\bhippo(?:potamus)?\b", 1.0), (r"\bwalrus(?:es)?\b", 0.95), (r"\boak(?:s)?\b", 0.8), (r"\bdense\b", 0.6)],
+    "multi_step": [(r"\bfind\b", 0.8), (r"\bout\s+of\b", 1.0), (r"\bcount\b", 0.9), (r"\bwhy\b", 0.5), (r"\blike\s+a\b", 0.5), (r"\btraps?\b", 0.9), (r"\bafghan(?:s)?\b", 0.8), (r"\bsemi[- ]aquatic\b", 0.9), (r"\bhippo(?:potamus)?\b", 0.9), (r"\bflytrap(?:s)?\b", 0.95)],
 }
 
 COLORS = ["red", "green", "yellow", "pink"]
@@ -50,23 +50,23 @@ class PipelineAnswer:
 
 
 def encode_prompt_traits(prompt: str) -> list[float]:
-    """Encode free text into the 12-dim trait vector using simple cue matching."""
+    """Encode free text into the 12-dim trait vector using word-boundary cue matching."""
     low = prompt.lower()
     vec = [0.0] * len(TRAIT_NAMES)
     for idx, name in enumerate(TRAIT_NAMES):
         best = 0.0
-        for kw, weight in TRAIT_KEYWORDS[name]:
-            if kw in low:
+        for pattern, weight in TRAIT_KEYWORDS[name]:
+            if re.search(pattern, low):
                 best = max(best, weight)
         vec[idx] = best
     # Handle explicit negation cues like "no flight" / "flightless" / "cannot fly"
-    if any(neg in low for neg in ("flightless", "no flight", "cannot fly", "can't fly", "does not fly")):
+    if any(neg in low for neg in ("flightless", "no flight", "cannot fly", "can't fly", "does not fly", "non-flying")):
         vec[TRAIT_NAMES.index("flies")] = 0.0
     return vec
 
 
 def parse_apple_filters(prompt: str) -> tuple[list[tuple[str, Any]], int | None, int | None]:
-    """Parse color, origin, pick_n, and optional inventory size from natural language."""
+    """Parse color, origin, weight bounds/ranges, pick_n (None for 'all'), and inventory size."""
     low = prompt.lower()
     filters: list[tuple[str, Any]] = []
     for c in COLORS:
@@ -78,15 +78,27 @@ def parse_apple_filters(prompt: str) -> tuple[list[tuple[str, Any]], int | None,
             filters.append(("origin", o.capitalize()))
             break
 
-    weight_ge = re.search(r"\b(?:over|above|min|at least)\s+(\d+)\s*g\b", low)
-    if weight_ge:
-        filters.append(("weight_g>=", int(weight_ge.group(1))))
-    weight_le = re.search(r"\b(?:under|below|max|at most)\s+(\d+)\s*g\b", low)
-    if weight_le:
-        filters.append(("weight_g<=", int(weight_le.group(1))))
+    between = re.search(r"\bbetween\s+(\d+)\s*g?\s+and\s+(\d+)\s*g\b", low)
+    if between:
+        lo, hi = sorted((int(between.group(1)), int(between.group(2))))
+        filters.append(("weight_g>=", lo))
+        filters.append(("weight_g<=", hi))
+    else:
+        exact = re.search(r"\b(?:exactly|equals?)\s+(\d+)\s*g\b", low)
+        if exact:
+            filters.append(("weight_g", int(exact.group(1))))
+        weight_ge = re.search(r"\b(?:over|above|min|at\s+least|more\s+than|heavier\s+than)\s+(\d+)\s*g\b", low)
+        if weight_ge:
+            filters.append(("weight_g>=", int(weight_ge.group(1))))
+        weight_le = re.search(r"\b(?:under|below|max|at\s+most|less\s+than|lighter\s+than)\s+(\d+)\s*g\b", low)
+        if weight_le:
+            filters.append(("weight_g<=", int(weight_le.group(1))))
 
-    pick_match = re.search(r"\b(?:find|want|get|pick)\s+(\d+)\b", low)
-    pick_n = int(pick_match.group(1)) if pick_match else 1
+    if re.search(r"\b(?:find|want|get|pick|show|list)\s+all\b", low):
+        pick_n: int | None = None
+    else:
+        pick_match = re.search(r"\b(?:find|want|get|pick|show|list)(?:\s+me)?\s+(\d+)\b", low)
+        pick_n = int(pick_match.group(1)) if pick_match else 1
 
     out_of_match = re.search(r"\bout\s+of\s+(\d[\d,]*)\b", low)
     inv_size = int(out_of_match.group(1).replace(",", "")) if out_of_match else None
@@ -115,7 +127,10 @@ class VillagePipeline:
         halt_threshold: float = 0.65,
     ) -> PipelineAnswer:
         low = prompt.lower()
-        is_apple_query = "apple" in low and any(w in low for w in ("find", "want", "out of", "count", "pick"))
+        is_apple_query = bool(
+            re.search(r"\bapples?\b", low)
+            and re.search(r"\b(?:find|want|out\s+of|count|pick|show|list|filter)\b", low)
+        )
 
         raw_vec = encode_prompt_traits(prompt)
         checklist: ChecklistResult | None = None

@@ -1,11 +1,15 @@
 [project]
 name = "village-ai"
-version = "0.3.0"
-description = "Zero-dependency pure-Python prototype of a 7-piece looped AI stack (Looped MoE, gated experts, shared expert, RAG memory, deterministic checklist tool, continuous batching, and zero-oracle latency-aware RL tuner)."
+version = "0.4.0"
+description = "Zero-dependency pure-Python prototype of a 7-piece looped AI stack (Looped MoE with Pre-RMSNorm & AdamW, Looped Pointer-Attention Transformer, BM25 Cave Wall RAG, numeric checklists, continuous batching, and zero-oracle latency-aware RL tuner)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/SagePeeker/village-ai"
+Repository = "https://github.com/SagePeeker/village-ai"
 
 [project.scripts]
 village-ai-demo = "demo:main"
