@@ -6,15 +6,7 @@ services:
     volumes:
       - village_state:/data
     environment:
-      # Optional: point to any OpenAI-compatible endpoints (vLLM, SGLang, Ollama, OpenRouter).
-      # Leave unset to run in standalone local-engine mode.
-      # UPSTREAM_FAST_URL: "http://host.docker.internal:11434/v1/chat/completions"
-      # UPSTREAM_FAST_MODEL: "llama3.2:3b"
-      # UPSTREAM_DEEP_URL: "http://host.docker.internal:8000/v1/chat/completions"
-      # UPSTREAM_DEEP_MODEL: "deepseek-r1"
-      # UPSTREAM_API_KEY: ""
-      # GATEWAY_API_KEY: "change-me-in-production"
-      # TOOLS_DATA_PATH: "/data/tickets.json"
+      ROUTER_MODE: "learned"
       STATE_DB_PATH: "/data/village_state.db"
       UPSTREAM_RETRIES: "1"
       FAST_COST_PER_1M_USD: "0.15"
@@ -22,6 +14,24 @@ services:
       TENANT_DAILY_BUDGET_USD: "25.0"
       TENANT_RATE_LIMIT_RPM: "120"
       CACHE_TTL_SECONDS: "300"
+      # Optional: connect real OpenAI-compatible LLMs (vLLM, SGLang, Ollama, OpenRouter)
+      # UPSTREAM_FAST_URL: "http://host.docker.internal:11434/v1/chat/completions"
+      # UPSTREAM_FAST_MODEL: "llama3.2:3b"
+      # UPSTREAM_DEEP_URL: "http://host.docker.internal:8000/v1/chat/completions"
+      # UPSTREAM_DEEP_MODEL: "deepseek-r1"
+      # UPSTREAM_API_KEY: ""
+      # GATEWAY_API_KEY: "change-me-in-production"
+      # Optional: switch to multi-replica shared Redis backend (`docker compose --profile fleet up`)
+      # REDIS_URL: "redis://redis:6379/0"
+      # Optional: wire real business tool adapters ($0 deterministic offload)
+      # TOOLS_DATA_PATH: "/data/sample_orders.json"
+      # TOOLS_SQLITE_PATH: "/data/business.db"
+      # TOOLS_CONFIG_PATH: "/data/tools_config.json"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["fleet"]
     restart: unless-stopped
 
 volumes:

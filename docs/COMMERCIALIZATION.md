@@ -30,16 +30,19 @@ Nobody buys a 447-parameter pure-Python toy neural network by itself.
 
 ---
 
-## Shipped in `v0.6.0` vs `v0.7` enterprise roadmap
+## Shipped in `v0.6.0`–`v0.7.0`
 
 **Shipped in `v0.6.0`:**
-- ✅ OpenAI-compatible SSE streaming (`stream: true` chunked post-response framing).
-- ✅ Automatic upstream retry & deep → fast lane failover (`village_failovers_total`).
-- ✅ Persistent SQLite daily tenant budgets & audit logs (`STATE_DB_PATH`, WAL mode).
-- ✅ Pluggable `$0` deterministic `ToolRegistry` (`safe_math` AST calculator + generic JSON dataset loader + `GET /v1/tools`).
+- ✅ OpenAI-compatible SSE framing, HTTP 5xx retry & deep → fast failover (`village_failovers_total`).
+- ✅ Persistent SQLite daily tenant budgets & audit logs (`STATE_DB_PATH`).
+- ✅ Pluggable `$0` deterministic `ToolRegistry` (`safe_math` AST calculator + JSON dataset loader + `GET /v1/tools`).
 
-**Next for `v0.7` (multi-node enterprise scale):**
-1. **Token-by-token upstream SSE passthrough** (reduces time-to-first-token for long generations).
-2. **Redis-backed shared cache & tenant budgets** for multi-replica Kubernetes autoscaling.
-3. **YAML/SQL tool adapter plugins** (connect directly to read-only Postgres/ERP APIs).
-4. **Learned traffic router** calibrated on real `(prompt, fast_score, deep_score)` feedback logs.
+**Shipped in `v0.7.0`:**
+- ✅ **Learned online complexity router** (`village_ai/router.py` + `POST /v1/feedback`, de-biased against word-length shortcuts, persisted in SQLite/Redis).
+- ✅ **True token-by-token upstream SSE passthrough** (HTTP/1.1 chunked flush per token + real `ttft_ms` telemetry).
+- ✅ **Zero-dependency Redis RESP2 shared fleet store** (`REDIS_URL`, `docker compose --profile fleet up`).
+- ✅ **Real business tool adapters** (read-only parameterized SQLite adapter `--tools-sqlite` + declarative webhook API adapter `--tools-config`).
+- ✅ **Replay evaluation harness & live demo CLI** (`village-ai replay`, `village-ai demo-live`).
+
+**Remaining step to close paying customers:**
+- Run `village-ai serve` + `village-ai replay --input real_logs.jsonl` against a **real live GPU/API endpoint** (Ollama, vLLM, or OpenRouter) to record a 60-second screen demo and real traffic savings report.

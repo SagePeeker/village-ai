@@ -1,0 +1,11 @@
+[
+  {
+    "name": "order_status",
+    "description": "Look up live order status by ID (e.g. 'order ORD-1001')",
+    "pattern": "\\border\\s+(ORD-\\d+)\\b",
+    "method": "GET",
+    "url": "https://api.example.com/v1/orders/{group1}",
+    "auth_env": "SHOP_API_TOKEN",
+    "timeout_s": 5
+  }
+]

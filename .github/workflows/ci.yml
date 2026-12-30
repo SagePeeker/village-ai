@@ -25,4 +25,5 @@ jobs:
           python demo.py --trace-pointer
           python -m village_ai.cli roi --requests-per-day 100000
           python -m village_ai.cli compare
+          python -m village_ai.cli replay
           python -c "from village_ai.tools import safe_math_eval; assert safe_math_eval('1,000,000 + max(3, 7)') == 1000007.0"

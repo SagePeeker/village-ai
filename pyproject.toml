@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "village-ai"
-version = "0.6.0"
-description = "Zero-dependency OpenAI-compatible Adaptive Inference Gateway (SSE streaming, failover, SQLite budgets, pluggable deterministic tools, Prometheus metrics), ROI Modeler, and Looped-Compute Reference Engine."
+version = "0.7.0"
+description = "Zero-dependency OpenAI-compatible Adaptive Inference Gateway (learned feedback router, live SSE passthrough, failover, Redis/SQLite shared state, read-only SQL & webhook tools, Prometheus metrics), replay harness, and Looped-Compute Reference Engine."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

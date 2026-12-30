@@ -1,0 +1,59 @@
+{
+  "prompt_count": 40,
+  "hard_prompt_count": 18,
+  "easy_prompt_count": 22,
+  "policies": [
+    {
+      "policy": "always_deep",
+      "hard_caught": "18/18",
+      "hard_recall": 1.0,
+      "missed_hard_prompts": 0,
+      "easy_kept_cheap_rate": 0.0,
+      "cache_hits": 0,
+      "tool_hits": 0,
+      "fast_calls": 0,
+      "deep_calls": 40,
+      "cost_usd_per_run": 0.019362,
+      "cost_savings_pct_vs_deep": 0.0
+    },
+    {
+      "policy": "legacy_keyword_router",
+      "hard_caught": "0/18",
+      "hard_recall": 0.0,
+      "missed_hard_prompts": 18,
+      "easy_kept_cheap_rate": 1.0,
+      "cache_hits": 0,
+      "tool_hits": 0,
+      "fast_calls": 40,
+      "deep_calls": 0,
+      "cost_usd_per_run": 0.001162,
+      "cost_savings_pct_vs_deep": 94.0
+    },
+    {
+      "policy": "learned_router_only",
+      "hard_caught": "18/18",
+      "hard_recall": 1.0,
+      "missed_hard_prompts": 0,
+      "easy_kept_cheap_rate": 0.8636,
+      "cache_hits": 0,
+      "tool_hits": 0,
+      "fast_calls": 19,
+      "deep_calls": 21,
+      "cost_usd_per_run": 0.011015,
+      "cost_savings_pct_vs_deep": 43.1
+    },
+    {
+      "policy": "full_v07_gateway",
+      "hard_caught": "18/18",
+      "hard_recall": 1.0,
+      "missed_hard_prompts": 0,
+      "easy_kept_cheap_rate": 0.8636,
+      "cache_hits": 3,
+      "tool_hits": 3,
+      "fast_calls": 13,
+      "deep_calls": 21,
+      "cost_usd_per_run": 0.010848,
+      "cost_savings_pct_vs_deep": 44.0
+    }
+  ]
+}

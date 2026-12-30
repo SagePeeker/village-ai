@@ -51,10 +51,23 @@ class SQLiteStateStore:
                     savings_usd REAL NOT NULL,
                     budget_downgraded INTEGER NOT NULL,
                     failover_used INTEGER NOT NULL DEFAULT 0,
-                    latency_ms REAL NOT NULL
+                    latency_ms REAL NOT NULL,
+                    ttft_ms REAL
                 )
                 """
             )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kv_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+                """
+            )
+            # Backwards-compatible migration for existing v0.6 audit tables
+            cols = {row[1] for row in self._conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+            if "ttft_ms" not in cols:
+                self._conn.execute("ALTER TABLE audit_log ADD COLUMN ttft_ms REAL")
             self._conn.commit()
 
     def get_tenant_spend(self, tenant: str, day_bucket: int) -> float:
@@ -91,8 +104,8 @@ class SQLiteStateStore:
                     request_id, timestamp, tenant, lane, model_used, mode,
                     complexity_score, prompt_tokens, completion_tokens,
                     estimated_cost_usd, baseline_deep_cost_usd, savings_usd,
-                    budget_downgraded, failover_used, latency_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    budget_downgraded, failover_used, latency_ms, ttft_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["request_id"],
@@ -110,6 +123,7 @@ class SQLiteStateStore:
                     int(bool(record.get("budget_downgraded", False))),
                     int(bool(record.get("failover_used", False))),
                     record["latency_ms"],
+                    record.get("ttft_ms"),
                 ),
             )
             self._conn.commit()
@@ -128,6 +142,28 @@ class SQLiteStateStore:
             d["failover_used"] = bool(d["failover_used"])
             out.append(d)
         return out
+
+    def save_router_state(self, state: dict[str, Any]) -> None:
+        import json
+
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO kv_state (key, value) VALUES ('router_state', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (json.dumps(state),),
+            )
+            self._conn.commit()
+
+    def load_router_state(self) -> dict[str, Any] | None:
+        import json
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM kv_state WHERE key = 'router_state'"
+            ).fetchone()
+        return json.loads(row["value"]) if row else None
 
     def close(self) -> None:
         with self._lock:
