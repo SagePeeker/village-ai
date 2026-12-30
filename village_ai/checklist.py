@@ -40,14 +40,31 @@ def run_checklist(
 
     for key, expected in filters:
         in_count = len(current)
-        if isinstance(expected, str):
+        op = "="
+        field_name = key
+        for cand_op in (">=", "<=", ">", "<"):
+            if key.endswith(cand_op):
+                op = cand_op
+                field_name = key[: -len(cand_op)].strip()
+                break
+
+        if op == ">=":
+            current = [row for row in current if float(row.get(field_name, float("-inf"))) >= float(expected)]
+        elif op == "<=":
+            current = [row for row in current if float(row.get(field_name, float("inf"))) <= float(expected)]
+        elif op == ">":
+            current = [row for row in current if float(row.get(field_name, float("-inf"))) > float(expected)]
+        elif op == "<":
+            current = [row for row in current if float(row.get(field_name, float("inf"))) < float(expected)]
+        elif isinstance(expected, str):
             target = expected.lower()
-            current = [row for row in current if str(row.get(key, "")).lower() == target]
+            current = [row for row in current if str(row.get(field_name, "")).lower() == target]
         else:
-            current = [row for row in current if row.get(key) == expected]
+            current = [row for row in current if row.get(field_name) == expected]
+        rule_str = f"{field_name}{op}{expected}"
         steps.append(
             ChecklistStep(
-                rule=f"{key}={expected}",
+                rule=rule_str,
                 input_count=in_count,
                 matched_count=len(current),
                 sample_ids=[str(row.get("id", "")) for row in current[:5]],

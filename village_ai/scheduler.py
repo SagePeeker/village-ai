@@ -275,12 +275,14 @@ def run_pressure_autoscaling(
     base_hard_workers: int = 5,
     easy_cost_per_lap: float = 0.6,
     hard_cost_per_lap: float = 1.0,
-    hard_queue_threshold: int = 2,
+    hard_queue_threshold: int = 4,
     wait_pressure_ticks: int = 1,
+    rush_hour_lap_cap: int | None = None,
     slo_ticks: int = 6,
 ) -> SchedulerMetrics:
-    """v2 pressure-aware scheduler: scales on queue wait time + count, and uses
-    bidirectional work stealing so idle cheap Easy workers drain 1-lap remaining tails.
+    """v3 pressure-aware scheduler: scales on queue wait time + count, releases
+    borrowed workers if Easy queue waits, steals 1-lap tails on idle Easy workers,
+    and optionally caps loops under extreme rush-hour queue pressure.
     """
     pending = deque(sorted(workload, key=lambda j: (j.arrival_tick, j.job_id)))
     easy_q: deque[Job] = deque()
@@ -308,9 +310,10 @@ def run_pressure_autoscaling(
         easy_wait = (tick - easy_q[0].arrival_tick) if easy_q else 0
         target_borrow = borrowed
         if hard_q and (len(hard_q) >= hard_queue_threshold or hard_wait >= wait_pressure_ticks):
-            # Scale aggressively if Easy queue isn't starving.
             if easy_wait <= 1:
                 target_borrow = min(max_borrowed, max(borrowed + 1, min(len(hard_q), max_borrowed)))
+            elif borrowed > 0:
+                target_borrow = borrowed - 1
         elif not hard_q and borrowed > 0:
             target_borrow = 0
 
@@ -326,10 +329,13 @@ def run_pressure_autoscaling(
             j = easy_q.popleft()
             easy_active.append((j, j.required_laps))
 
-        # 2. Serve Hard jobs on Hard workers (shortest-wait priority preserves SLO).
+        # 2. Serve Hard jobs on Hard workers (optional lap cap under severe queue pressure).
         while len(hard_active) < hard_cap and hard_q:
             j = hard_q.popleft()
-            hard_active.append((j, j.required_laps))
+            laps = j.required_laps
+            if rush_hour_lap_cap is not None and (len(hard_q) >= hard_queue_threshold or hard_wait >= 2):
+                laps = min(laps, rush_hour_lap_cap)
+            hard_active.append((j, laps))
 
         # 3. Bidirectional tail stealing: if an Easy worker is idle, grab a Hard job's
         #    final lap (rem == 1) — never stalling multi-lap work!

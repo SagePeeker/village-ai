@@ -20,4 +20,4 @@ jobs:
       - name: Run unit tests & numerical gradient checks
         run: python -m unittest discover -s tests -v
       - name: Smoke-test CLI pipeline
-        run: python demo.py --ask "find 1 red Afghan apple out of 10"
+        run: python demo.py --ask "find 2 red Kashmiri apples over 180g out of 10000"

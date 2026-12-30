@@ -78,6 +78,13 @@ def parse_apple_filters(prompt: str) -> tuple[list[tuple[str, Any]], int | None,
             filters.append(("origin", o.capitalize()))
             break
 
+    weight_ge = re.search(r"\b(?:over|above|min|at least)\s+(\d+)\s*g\b", low)
+    if weight_ge:
+        filters.append(("weight_g>=", int(weight_ge.group(1))))
+    weight_le = re.search(r"\b(?:under|below|max|at most)\s+(\d+)\s*g\b", low)
+    if weight_le:
+        filters.append(("weight_g<=", int(weight_le.group(1))))
+
     pick_match = re.search(r"\b(?:find|want|get|pick)\s+(\d+)\b", low)
     pick_n = int(pick_match.group(1)) if pick_match else 1
 

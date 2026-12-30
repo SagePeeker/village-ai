@@ -98,6 +98,7 @@ class InferenceTrace:
     lap_gates: list[dict[str, float]] = field(default_factory=list)
     lap_halt_probs: list[float] = field(default_factory=list)
     lap_campfire_norm: list[float] = field(default_factory=list)
+    latent_delta_norms: list[float] = field(default_factory=list)
     switched_expert_between_laps: bool = False
 
 
@@ -588,6 +589,7 @@ class VillageLoopedMoE:
         grads: dict[str, Any],
         batch_size: int,
         lr: float,
+        clip_norm: float | None = 5.0,
         beta1: float = 0.9,
         beta2: float = 0.999,
         eps: float = 1e-8,
@@ -597,6 +599,24 @@ class VillageLoopedMoE:
         b2_corr = 1.0 - beta2 ** self._step
         inv_b = 1.0 / max(1, batch_size)
 
+        clip_scale = 1.0
+        if clip_norm is not None and clip_norm > 0.0:
+            sq = 0.0
+            for g in grads.values():
+                if isinstance(g[0], list):
+                    for row in g:
+                        for v in row:
+                            sv = v * inv_b
+                            sq += sv * sv
+                else:
+                    for v in g:
+                        sv = v * inv_b
+                        sq += sv * sv
+            norm = math.sqrt(sq)
+            if norm > clip_norm:
+                clip_scale = clip_norm / (norm + 1e-12)
+
+        eff_scale = inv_b * clip_scale
         for k, param in self.params.items():
             g = grads[k]
             m = self._m[k]
@@ -605,7 +625,7 @@ class VillageLoopedMoE:
                 for i in range(len(param)):
                     pi, gi, mi, vi = param[i], g[i], m[i], v[i]
                     for j in range(len(pi)):
-                        gij = gi[j] * inv_b
+                        gij = gi[j] * eff_scale
                         mi[j] = beta1 * mi[j] + (1.0 - beta1) * gij
                         vi[j] = beta2 * vi[j] + (1.0 - beta2) * (gij * gij)
                         m_hat = mi[j] / b1_corr
@@ -613,7 +633,7 @@ class VillageLoopedMoE:
                         pi[j] -= lr * m_hat / (math.sqrt(v_hat) + eps)
             else:
                 for i in range(len(param)):
-                    gi = g[i] * inv_b
+                    gi = g[i] * eff_scale
                     m[i] = beta1 * m[i] + (1.0 - beta1) * gi
                     v[i] = beta2 * v[i] + (1.0 - beta2) * (gi * gi)
                     m_hat = m[i] / b1_corr
@@ -626,6 +646,7 @@ class VillageLoopedMoE:
         epochs: int = 28,
         batch_size: int = 16,
         lr: float = 0.032,
+        clip_norm: float | None = 5.0,
         seed: int = 123,
     ) -> list[float]:
         """Train with mini-batch Adam and return average loss per epoch."""
@@ -641,7 +662,7 @@ class VillageLoopedMoE:
                 for ex in batch:
                     loss, grads, _ = self.loss_and_grads(ex, grads)
                     epoch_loss += loss
-                self._adam_step(grads, len(batch), lr=lr)
+                self._adam_step(grads, len(batch), lr=lr, clip_norm=clip_norm)
             history.append(epoch_loss / max(1, len(data)))
         return history
 
@@ -663,6 +684,7 @@ class VillageLoopedMoE:
         lap_gates: list[dict[str, float]] = []
         lap_halt_probs: list[float] = []
         lap_campfire_norm: list[float] = []
+        latent_delta_norms: list[float] = []
 
         lap1_probs = _softmax(cache["logits_per_lap"][0])
         lap1_conf = round(max(lap1_probs), 4)
@@ -670,6 +692,11 @@ class VillageLoopedMoE:
 
         for r in range(max_run):
             lc = cache["lap_caches"][r]
+            h_prev = cache["h_states"][r]
+            h_curr = cache["h_states"][r + 1]
+            delta = [hc - hp for hc, hp in zip(h_curr, h_prev)]
+            latent_delta_norms.append(round(_l2_norm(delta), 3))
+
             rw = lc["route_w"]
             active = sorted(
                 [(HUT_NAMES[e], round(rw[e], 3)) for e in range(self.n_experts) if rw[e] > 0.0],
@@ -691,6 +718,7 @@ class VillageLoopedMoE:
         final_logits = cache["logits_per_lap"][chosen_lap - 1]
         probs = _softmax(final_logits)
         pred = max(range(self.n_classes), key=lambda k: probs[k])
+        pred_name = CLASS_NAMES[pred] if (self.n_classes == len(CLASS_NAMES)) else f"node_{pred}"
 
         switched = False
         if len(lap_routes) >= 2 and lap_routes[0] and lap_routes[1]:
@@ -699,7 +727,7 @@ class VillageLoopedMoE:
         return InferenceTrace(
             query_name=query_name,
             predicted_label=pred,
-            predicted_class=CLASS_NAMES[pred],
+            predicted_class=pred_name,
             true_label=true_label,
             correct=(pred == true_label) if true_label is not None else None,
             confidence=round(probs[pred], 4),
@@ -710,6 +738,7 @@ class VillageLoopedMoE:
             lap_gates=lap_gates,
             lap_halt_probs=lap_halt_probs,
             lap_campfire_norm=lap_campfire_norm,
+            latent_delta_norms=latent_delta_norms,
             switched_expert_between_laps=switched,
         )
 
@@ -771,3 +800,43 @@ class VillageLoopedMoE:
             "hut_share": hut_share,
             "by_tier": tier_summary,
         }
+
+    def save_json(self, path: str) -> None:
+        """Persist model hyperparameters and weights to a JSON checkpoint."""
+        import json
+        from pathlib import Path
+
+        payload = {
+            "config": {
+                "d_in": self.d_in,
+                "d_model": self.d_model,
+                "n_experts": self.n_experts,
+                "n_classes": self.n_classes,
+                "max_loops": self.max_loops,
+                "top_k": self.top_k,
+                "per_loop_router": self.per_loop_router,
+                "tie_weights": self.tie_weights,
+                "use_campfire": self.use_campfire,
+                "diversity_weight": self.diversity_weight,
+                "load_balance_weight": self.load_balance_weight,
+                "halt_conf_target": self.halt_conf_target,
+                "router_temp": self.router_temp,
+                "res_scale": self.res_scale,
+                "input_inject": self.input_inject,
+            },
+            "params": self.params,
+        }
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(payload), encoding="utf-8")
+
+    @classmethod
+    def load_json(cls, path: str) -> "VillageLoopedMoE":
+        """Load a model checkpoint saved by `save_json`."""
+        import json
+        from pathlib import Path
+
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        model = cls(**payload["config"])
+        model.params = payload["params"]
+        return model
