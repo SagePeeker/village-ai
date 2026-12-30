@@ -1,0 +1,90 @@
+{
+  "seeds": [
+    11,
+    42,
+    77
+  ],
+  "n_train": 220,
+  "n_test": 120,
+  "n_ood_depth4": 40,
+  "models": {
+    "dense_1pass": {
+      "params": 447,
+      "acc_mean": 0.6333,
+      "acc_std": 0.0167,
+      "ood4_mean": 0.3083,
+      "ood4_std": 0.0289,
+      "avg_laps_mean": 1.0,
+      "avg_laps_std": 0.0
+    },
+    "untied_3block": {
+      "params": 1119,
+      "acc_mean": 0.8195,
+      "acc_std": 0.1191,
+      "ood4_mean": 0.225,
+      "ood4_std": 0.1887,
+      "avg_laps_mean": 3.0,
+      "avg_laps_std": 0.0
+    },
+    "looped_1block": {
+      "params": 447,
+      "acc_mean": 0.9306,
+      "acc_std": 0.077,
+      "ood4_mean": 0.8583,
+      "ood4_std": 0.1843,
+      "avg_laps_mean": 3.0,
+      "avg_laps_std": 0.0
+    },
+    "looped_adaptive_rl": {
+      "params": 447,
+      "acc_mean": 0.925,
+      "acc_std": 0.0866,
+      "ood4_mean": 0.8583,
+      "ood4_std": 0.1843,
+      "avg_laps_mean": 2.8973,
+      "avg_laps_std": 0.1368
+    }
+  },
+  "real_world_mapping": [
+    {
+      "village_name": "dense_1pass",
+      "plain_english": "One Quick Glance",
+      "real_world_family": "Shallow 1-pass network (no looping)",
+      "scale_note": "447 params (micro-prototype)",
+      "strength": "Fastest single step, cheapest compute",
+      "weakness": "Misses multi-step problems (2\u20134+ hops)"
+    },
+    {
+      "village_name": "untied_3block",
+      "plain_english": "3 Separate Workers in a Line",
+      "real_world_family": "Classic stacked Transformer (GPT / Llama / Claude style layers)",
+      "scale_note": "1,119 params (2.5\u00d7 larger weights); real LLMs are 1B\u20131T+ params",
+      "strength": "Strong on fixed depths seen in training (1\u20133 hops)",
+      "weakness": "Uses 2.5\u00d7 more memory; fails when a surprise 4th step appears"
+    },
+    {
+      "village_name": "looped_1block",
+      "plain_english": "1 Smart Worker Running Laps",
+      "real_world_family": "Looped Transformer (Universal Transformer, Huginn-3.5B, Ouro, GLM-5.4, Inkling 2 Mini)",
+      "scale_note": "447 params (1\u00d7 weights); Huginn=3.5B, Ouro=1.4B/2.6B, SenseNova-Loop=9B",
+      "strength": "Same tiny memory as 1-pass, generalizes to unseen deeper problems",
+      "weakness": "More compute per step than 1-pass when forced to max laps"
+    },
+    {
+      "village_name": "looped_adaptive_rl",
+      "plain_english": "Same Worker + Speedometer (Stops Early When Sure)",
+      "real_world_family": "Adaptive-depth / Q-exit looped LLM (Ouro Q-exit, Mixture-of-Recursions)",
+      "scale_note": "447 params + Lap-1 confidence bandit (zero oracle hop labels)",
+      "strength": "Saves loops on easier queries while keeping high accuracy on hard ones",
+      "weakness": "Can under-think if halting reward penalizes speed too aggressively"
+    },
+    {
+      "village_name": "pressure_aware_autoscaling",
+      "plain_english": "Smart Kitchen / Traffic Dispatcher",
+      "real_world_family": "Inference serving scheduler (vLLM, SGLang, TensorRT-LLM continuous batching)",
+      "scale_note": "Queue simulator + OpenAI-compatible HTTP router (`server.py`)",
+      "strength": "Zero idle batch slots, tail stealing onto cheaper lane, 0 SLO misses across 5 seeds",
+      "weakness": "Simulation models abstract tokens/ticks; real GPUs also need PagedAttention KV sizing"
+    }
+  ]
+}

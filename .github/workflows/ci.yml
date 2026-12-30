@@ -19,7 +19,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run unit tests & numerical gradient checks
         run: python -m unittest discover -s tests -v
-      - name: Smoke-test CLI pipeline
+      - name: Smoke-test CLI pipeline & gateway tools
         run: |
           python demo.py --ask "find 2 red Kashmiri apples between 165g and 195g out of 10000"
           python demo.py --trace-pointer
+          python -m village_ai.cli roi --requests-per-day 100000
+          python -m village_ai.cli compare
